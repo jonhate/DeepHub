@@ -1,0 +1,8 @@
+/* Allow vertical scrolling inside the drawer; horizontal touch is handled by the gesture. */
+.drawer-ac14ac,.drawerMask-ac14ac { touch-action:pan-y; }
+.dh-drawer-drag .drawerMask-ac14ac,.dh-drawer-settle .drawerMask-ac14ac {
+  background:rgba(0,0,0,.24); opacity:var(--dh-drawer-opacity,1); will-change:opacity;
+}
+.dh-drawer-settle .drawerMask-ac14ac { transition:opacity 200ms ease-out; }
+.dh-drawer-settle .drawer-ac14ac,.dh-drawer-settle .drawerMask-ac14ac { pointer-events:none; }
+@media(prefers-reduced-motion:reduce){.dh-drawer-settle .drawer-ac14ac,.dh-drawer-settle .drawerMask-ac14ac{transition:none!important}}

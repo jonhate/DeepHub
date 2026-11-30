@@ -1,0 +1,30 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+function fixture(open=false,reduced=false){
+ const events={},classes=new Set(),props={},timers=new Map(),frames=new Map();let id=0,now=0,opened=open,opens=0,closes=0;
+ const root={classList:{add:x=>classes.add(x),remove:(...xs)=>xs.forEach(x=>classes.delete(x))},style:{setProperty:(k,v)=>props[k]=v,removeProperty:k=>delete props[k]}};
+ const ctx={document:{documentElement:root,querySelector:s=>s==='.drawer-ac14ac'?(opened?{offsetWidth:300,getBoundingClientRect:()=>({width:300})}:null):true,addEventListener:(k,f)=>events[k]=f},innerWidth:390,performance:{now:()=>now},lH:{getState:()=>({open:opened})},lV:()=>{opened=true;opens++},lB:()=>{opened=false;closes++},requestAnimationFrame:f=>{frames.set(++id,f);return id},cancelAnimationFrame:k=>frames.delete(k),setTimeout:f=>{timers.set(++id,f);return id},clearTimeout:k=>timers.delete(k),matchMedia:()=>({matches:reduced})};
+ vm.runInNewContext(fs.readFileSync(__dirname+'/drawer-bidirectional.js','utf8'),ctx);
+ function touch(type,x,y,dt=16,target='panel',extra=0,flush=true){now+=dt;const p={clientX:x,clientY:y,identifier:1};let prevented=false;events[type]({touches:type==='touchend'?[]:[p,...Array(extra).fill({...p,identifier:2})],changedTouches:[p],target:{closest:s=>target==='input'?s.includes('textarea'):target==='row'?(s.startsWith('.drawer')||s.startsWith('button')):target==='mask'?s.startsWith('.drawer'):target==='button'?s.startsWith('button'):false},cancelable:true,preventDefault:()=>prevented=true});if(flush)for(const [k,f]of [...frames]){frames.delete(k);f()}return prevented}
+ function click(detail=1){let prevented=false;events.click({detail,preventDefault:()=>prevented=true,stopImmediatePropagation:()=>{}});return prevented}
+ return {touch,click,props,classes,settle:()=>{for(const [k,f]of [...timers]){timers.delete(k);f()}},get opened(){return opened},get opens(){return opens},get closes(){return closes}};
+}
+let passed=0;const ok=n=>{passed++;console.log('PASS',n)};
+let f=fixture();f.touch('touchstart',20,100);assert.equal(f.touch('touchmove',24,140),false);f.touch('touchend',24,140);assert.equal(f.opens,0);ok('vertical scroll on main');
+f=fixture();f.touch('touchstart',20,100);assert.equal(f.touch('touchmove',38,101),true);assert.equal(f.props['--dh-drawer-x'],'-282px');f.touch('touchmove',150,102);assert.equal(f.props['--dh-drawer-x'],'-170px');f.touch('touchend',150,102);f.settle();assert.equal(f.opened,true);assert.equal(f.classes.size,0);ok('right drag opens');
+f=fixture();f.touch('touchstart',20,100);f.touch('touchmove',62,101,20);f.touch('touchend',62,101,10);f.settle();assert.equal(f.opened,true);ok('right flick opens');
+f=fixture();f.touch('touchstart',20,100);f.touch('touchmove',45,101,150);f.touch('touchend',45,101,200);f.settle();assert.equal(f.opened,false);ok('short right drag returns closed');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');assert.equal(f.touch('touchmove',210,101),true);assert.equal(f.props['--dh-drawer-x'],'-40px');f.touch('touchmove',90,102);assert.equal(f.props['--dh-drawer-x'],'-160px');assert.ok(Number(f.props['--dh-drawer-opacity'])<.5);f.touch('touchend',90,102);assert.equal(f.props['--dh-drawer-x'],'-300px');assert.equal(f.opened,true);f.settle();assert.equal(f.opened,false);assert.equal(f.closes,1);ok('left drag follows finger and closes after animation');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');f.touch('touchmove',208,100,20);f.touch('touchend',208,100,10);f.settle();assert.equal(f.opened,false);ok('left flick closes');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');f.touch('touchmove',220,100,150);f.touch('touchend',220,100,200);assert.equal(f.props['--dh-drawer-x'],'0px');f.settle();assert.equal(f.opened,true);ok('short left drag returns open');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');f.touch('touchmove',100,100);f.touch('touchmove',235,100);f.touch('touchend',235,100);f.settle();assert.equal(f.opened,true);ok('reverse direction during close restores drawer');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');assert.equal(f.touch('touchmove',246,160),false);f.touch('touchend',246,160);assert.equal(f.opened,true);assert.equal(f.classes.size,0);ok('vertical scroll in history list');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');f.touch('touchmove',100,100);f.touch('touchcancel',100,100);f.settle();assert.equal(f.opened,true);ok('close cancellation restores open');
+f=fixture();f.touch('touchstart',20,100);f.touch('touchmove',140,100);f.touch('touchcancel',140,100);f.settle();assert.equal(f.opened,false);ok('open cancellation restores closed');
+f=fixture(true);f.touch('touchstart',250,100,16,'mask');f.touch('touchmove',90,100);f.touch('touchend',90,100);f.settle();assert.equal(f.opened,false);ok('mask swipe closes');
+f=fixture(true);f.touch('touchstart',250,100,16,'input');f.touch('touchmove',90,100);assert.equal(f.classes.size,0);ok('input gesture untouched');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');f.touch('touchend',250,100);assert.equal(f.click(),false);ok('ordinary row tap not swallowed');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');f.touch('touchmove',90,100);f.touch('touchend',90,100);assert.equal(f.click(0),false);assert.equal(f.click(),true);f.settle();f.touch('touchstart',20,100);assert.equal(f.click(),false);ok('swipe blocks accidental click, not keyboard or later tap');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');f.touch('touchmove',90,100);f.touch('touchmove',89,100,16,'row',1);f.settle();assert.equal(f.opened,true);ok('multitouch cancels safely');
+f=fixture(true,true);f.touch('touchstart',250,100,16,'row');f.touch('touchmove',90,100);f.touch('touchend',90,100);assert.equal(f.opened,false);ok('reduced motion closes immediately');
+f=fixture(true);f.touch('touchstart',250,100,16,'row');f.touch('touchmove',230,100,16,'row',0,false);f.touch('touchmove',80,100,16,'row',0,false);f.touch('touchend',80,100);f.settle();assert.equal(f.opened,false);ok('release before next animation frame');
+console.log(`${passed} checks passed`);

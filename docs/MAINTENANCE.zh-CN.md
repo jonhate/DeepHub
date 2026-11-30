@@ -1,6 +1,6 @@
 # DeepHub 开发维护手册
 
-**基线：2026-11-30 · 1.1.6 / versionCode 8**
+**基线：2026-11-30 · 1.1.7 / versionCode 9**
 
 本文件是后续开发的入口。先恢复已验证的资产，再修改功能；禁止重新生成签名密钥、用旧版本冒充最新版本或仅凭构建成功宣布发布成功。
 
@@ -103,3 +103,16 @@ unset DH_SIGN_PASS
 2026-11-30 本次重新运行：摘要 12/12、更新 8/8、侧栏 6/6（合计 26/26）；APK ZIP 与三版 V1 证书一致性复验通过。此前记录：7 种宽度布局测试通过，合计 33 项；本次未重新运行布局及完整构建，不能当成新的复验结果。未完成：真机覆盖安装、真实 API、正式 Release 和在线更新闭环。
 
 每次开发后必须更新本手册：记录新版本/版本号、源代码提交、APK 文件名与 SHA-256、签名证书指纹、已执行测试及未验证事项。源代码进入 GitHub；签名资料留在私人密码库。原 APK、补丁、签名 APK 作为不可变基线保留。长期优先恢复可维护的原生工程和标准 Android SDK 构建签名流程，避免无限叠加混淆代码补丁。
+
+## 9. 当前开发基线：1.1.7（2026-11-30）
+
+新版 APK 为 `deephub-1.1.7.apk`，versionCode 9，包名不变，原证书签名。SHA-256：`b5dc435f6d13c02f77e3701313bfcf2344be81b64bbd721203c362ef134303f2`。以上第 1–8 节的 1.1.6 记录作为历史构建基线保存。
+
+新增 `drawer-bidirectional.js`、`drawer-bidirectional.css`、`patch-drawer.py`、`test-drawer-bidirectional.cjs`、`test-drawer-browser.py`。以 1.1.6 签名 APK 为基线，执行：
+
+1. 设置 DH_BASE_APK 指向原 1.1.6 APK，DH_OUTPUT_APK 指向 1.1.7，DH_KEYSTORE 和 DH_SIGN_PASS 仍使用原私密恢复资料。
+2. `python patch-drawer.py`、`node --check patched-main.js`、`node test-drawer-bidirectional.cjs`、`python sign.py`。
+3. 用 1.1.7 APK 运行浏览器测试与设置布局测试；原摘要、更新测试保持不变。
+4. 复验：手势逻辑 18/18、摘要 12/12、更新 8/8、设置布局 7/7、Chromium 手势/CSS 集成模拟 3/3。ZIP 和本地 V1/V2/V3 签名验证通过。签名证书与历史版本一致。未进行 Android 真机或官方 apksigner 复验。
+
+双向手势使用原侧栏状态管理，增加左滑关闭、速度与距离判断、中途反向恢复、短滑回弹、遮罩透明度动画、防误触及纵向滚动保护。仅修改五项 APK 内容（主 JS、主 CSS、HTML、更新模块版本和 Manifest），其余资产不变。正式 Release 仍待发布和真机验收。
