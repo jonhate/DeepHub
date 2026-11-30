@@ -48,7 +48,9 @@ jobs:
               tools=next(d for d in sorted(sdk.iterdir(),reverse=True) if (d/'aapt').is_file() and (d/'apksigner').is_file())
               result=subprocess.check_output([str(tools/'apksigner'),'verify','--verbose','--print-certs',str(apk)],text=True)
               print(result)
-              cert=re.findall(r'^\s*Signer #\d+ certificate SHA-?256 digest:\s*([0-9a-fA-F:]+)\s*$',result,re.M|re.I)
+              assert re.search(r'^Number of signers:\s*1\s*$',result,re.M), 'Unexpected signer count'
+              assert re.search(r'^Verified using v2 scheme .*:\s*true\s*$',result,re.M), 'APK v2 signature not verified'
+              cert=re.findall(r'^\s*(?:Signer #\d+|V\d+(?:\.\d+)* Signer:?) certificate SHA-?256 digest:\s*([0-9a-fA-F:]+)\s*$',result,re.M|re.I)
               fingerprints={x.replace(':','').lower() for x in cert}
               assert fingerprints=={'c8f05e3589c4adc151c8e5c61316d6791a86d1f8ddfe047b7815f97e57f9cff3'}, f'Signing certificate mismatch: {fingerprints}'
               badging=subprocess.check_output([str(tools/'aapt'),'dump','badging',str(apk)],text=True)
