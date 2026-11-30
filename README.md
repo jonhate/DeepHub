@@ -1,18 +1,26 @@
-# DeepHub
+# DeepHub 1.1.5 preview
 
-Android chat client — 1.1.5 preview (versionCode 7, package com.ds.mobilechat).
+Incremental patch for the original DeepHub 1.1.4 APK (package com.ds.mobilechat, versionCode 6). The patched app is 1.1.5, versionCode 7. This repository contains the reproducible patch sources, not a complete recovered Gradle project.
 
-## Preview features
-- Automatic incremental text-only context summarization, with per-session caching, consent for API charges, and configurable context budgets.
-- User-controlled update checks, Later / Skip / Download.
-- Original chat history remains intact.
+## Features
+- Incremental automatic text-history summarization, configurable estimated context budgets, consent for extra API charges, cache reuse, original messages preserved.
+- Startup and manual stable-release update checks with Later / Skip / Download.
+- Native Android layer preserved.
 
-## Status
-The preview is an incremental patch of the 1.1.4 APK, not a complete recovered Android Gradle project. Original native code is preserved. Local logic checks: 12 context tests and 8 update tests passed. Android device upgrade, paid API end-to-end test, and online release test remain pending.
+## Build and test
+Requires Node 22+, Python 3 with cryptography, and JDK. Place the original base APK beside this repository or set DH_BASE_APK. Set DH_KEYSTORE to the original PKCS12 file and DH_SIGN_PASS securely in the local environment. Never commit the original key or password.
+```sh
+node test-context.cjs
+node test-update.cjs
+python patch.py
+node --check patched-main.js
+python sign.py
+```
+Verify with Android SDK apksigner before production. The signing script uses a locally implemented v2/v3 scheme; local validation is not a replacement for Android device testing.
 
-APK SHA-256: `af827abd8ae0216d9127224c418b05b7f67017036a7252cdcf43eab374036e75`.
+## Preview acceptance
+Local tests passed 12/12 context checks and 8/8 update checks. Real-device upgrade, actual API test, and live GitHub Release update are pending. The generated patched-main.js is deliberately not committed; patch.py recreates it from the original base APK.
+APK SHA-256: af827abd8ae0216d9127224c418b05b7f67017036a7252cdcf43eab374036e75.
 
 ## Distribution
-This preview is not yet a production release. The updater checks GitHub's latest **stable** release and intentionally ignores prereleases. The original 1.1.4 requires a one-time manual upgrade. Back up data before upgrading; do not uninstall the old app. APKs must use the original signing certificate.
-
-Signing keys and passwords must never be committed. The source archive and APK are currently separately delivered artifacts; this repository will contain recovered patch sources as they are uploaded.
+The preview APK is not yet published as a GitHub Release. Publish it as a prerelease with tag v1.1.5-preview; the app ignores prereleases and only offers newer stable versions. Back up chat data before installing and never uninstall the original app to upgrade. Maintain the same signing certificate and increment versionCode for subsequent releases. The original 1.1.4 requires a one-time manual upgrade.
