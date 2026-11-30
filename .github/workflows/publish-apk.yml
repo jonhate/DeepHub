@@ -1,0 +1,85 @@
+name: Publish signed DeepHub APK
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-apk.yml'
+      - 'release-input/release.json'
+      - 'release-input/*.apk'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deephub-apk-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.verify.outputs.ready }}
+      tag: ${{ steps.verify.outputs.tag }}
+      apk: ${{ steps.verify.outputs.apk }}
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release manifest, APK hash, package, version and signing certificate
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, re, hashlib, os, subprocess
+          p = pathlib.Path('release-input')
+          m = json.loads((p/'release.json').read_text())
+          tag, name, sha, code = (m[k] for k in ('tag','apk','sha256','versionCode'))
+          assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag)
+          assert re.fullmatch(r'deephub-[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+)?\.apk', name)
+          assert name.startswith('deephub-'+tag[1:]+'.') or name.startswith('deephub-'+tag[1:]+'-')
+          assert re.fullmatch(r'[0-9a-f]{64}', sha)
+          assert isinstance(code,int) and code>0
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              if not (p/name).is_file():
+                  print('::notice::Manifest valid; no signed APK has been uploaded. Nothing will be published.')
+                  f.write('ready=false\n')
+                  raise SystemExit(0)
+              apk=p/name
+              assert hashlib.sha256(apk.read_bytes()).hexdigest()==sha, 'APK hash mismatch'
+              sdk=pathlib.Path(os.environ['ANDROID_HOME'])/'build-tools'
+              tools=next(d for d in sorted(sdk.iterdir(),reverse=True) if (d/'aapt').is_file() and (d/'apksigner').is_file())
+              result=subprocess.check_output([str(tools/'apksigner'),'verify','--verbose','--print-certs',str(apk)],text=True)
+              cert=re.findall(r'Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]{64})',result)
+              assert [x.lower() for x in cert]==['c8f05e3589c4adc151c8e5c61316d6791a86d1f8ddfe047b7815f97e57f9cff3'], 'Signing certificate mismatch'
+              badging=subprocess.check_output([str(tools/'aapt'),'dump','badging',str(apk)],text=True)
+              package=re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'",badging,re.M)
+              assert package and package.groups()==('com.ds.mobilechat',str(code),tag[1:]),'Package or version mismatch'
+              print('Verified APK SHA-256, Android signature and version')
+              f.write(f'ready=true\ntag={tag}\napk={apk}\nsha256={sha}\n')
+          PY
+  publish:
+    needs: verify
+    if: needs.verify.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create draft, verify uploaded asset and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          APK: ${{ needs.verify.outputs.apk }}
+          SHA: ${{ needs.verify.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$SHA" "$APK" | sha256sum -c -
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release already exists. Refusing to overwrite."
+            exit 1
+          fi
+          gh release create "$TAG" "$APK" --draft --target "$GITHUB_SHA" --title "DeepHub $TAG" --notes "Signed APK. SHA-256: $SHA. Back up chats before updating. See repository release notes for limitations."
+          tmp=$(mktemp -d)
+          gh release download "$TAG" --pattern "$(basename "$APK")" --dir "$tmp"
+          printf '%s  %s\n' "$SHA" "$tmp/$(basename "$APK")" | sha256sum -c -
+          gh release edit "$TAG" --draft=false --latest
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,assets,url
