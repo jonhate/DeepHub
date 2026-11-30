@@ -1,0 +1,13 @@
+/* GPU-composited drawer, finger-following while dragging; ordinary tap also animates. */
+.drawer-ac14ac { transform:translate3d(0,0,0); }
+.drawerMask-ac14ac { background:rgba(0,0,0,.24); }
+.dh-drawer-tap .drawer-ac14ac { animation:dhDrawerIn 220ms cubic-bezier(.2,.8,.2,1) both; }
+.dh-drawer-tap .drawerMask-ac14ac { animation:dhMaskIn 220ms ease-out both; }
+@keyframes dhDrawerIn { from { transform:translate3d(-100%,0,0); } to { transform:translate3d(0,0,0); } }
+@keyframes dhMaskIn { from { opacity:0; } to { opacity:1; } }
+.dh-drawer-drag .drawer-ac14ac,.dh-drawer-settle .drawer-ac14ac { animation:none; transform:translate3d(var(--dh-drawer-x,0px),0,0); will-change:transform; }
+.dh-drawer-drag .drawerMask-ac14ac,.dh-drawer-settle .drawerMask-ac14ac { animation:none; background:rgba(0,0,0,var(--dh-drawer-mask,.24)); }
+.dh-drawer-drag .drawer-ac14ac,.dh-drawer-drag .drawerMask-ac14ac { transition:none; pointer-events:none; }
+.dh-drawer-settle .drawer-ac14ac { transition:transform 200ms cubic-bezier(.2,.8,.2,1); }
+.dh-drawer-settle .drawerMask-ac14ac { transition:background-color 200ms ease-out; }
+@media(prefers-reduced-motion:reduce){.drawer-ac14ac,.drawerMask-ac14ac{animation:none!important;transition:none!important}}
