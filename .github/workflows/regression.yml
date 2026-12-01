@@ -1,0 +1,39 @@
+name: DeepHub source regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.js'
+      - '**.cjs'
+      - 'release-tools/**'
+      - '.github/workflows/regression.yml'
+  pull_request:
+    paths:
+      - '**.js'
+      - '**.cjs'
+      - 'release-tools/**'
+      - '.github/workflows/regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  module-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run existing isolated module regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in test-context.cjs test-update.cjs test-drawer.cjs test-drawer-bidirectional.cjs test-output-budget.cjs release-tools/test-update-mirror.cjs; do
+            echo "::group::$test"
+            timeout 60s node "$test"
+            echo "::endgroup::"
+          done
+      - name: Record scope
+        run: |
+          echo 'Module-level simulated tests only; not a rebuilt 1.2.2 APK, real API, Android device or COS deployment.' >> "$GITHUB_STEP_SUMMARY"
