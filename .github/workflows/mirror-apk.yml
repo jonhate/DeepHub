@@ -1,0 +1,75 @@
+name: Mirror signed DeepHub APK to COS
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Publish signed DeepHub APK"]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - 'release-tools/**'
+      - '.github/workflows/mirror-apk.yml'
+permissions:
+  contents: read
+concurrency:
+  group: deephub-cos-mirror
+  cancel-in-progress: false
+jobs:
+  test:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: python3 release-tools/mirror_cos.py --self-test
+      - run: node release-tools/test-update-mirror.cjs
+      - name: Verify current signed release input
+        env:
+          COS_PUBLIC_BASE: https://download.example.test/deephub
+        run: |
+          set -euo pipefail
+          apk=$(python3 -c 'import json; print(json.load(open("release-input/release.json"))["apk"])')
+          python3 release-tools/mirror_cos.py --dry-run --apk "release-input/$apk"
+  mirror:
+    needs: test
+    if: vars.COS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download latest stable release and match its staged metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view --json tagName,isDraft,isPrerelease,assets > /tmp/release.json
+          python3 - <<'PY'
+          import json
+          m=json.load(open("release-input/release.json"))
+          r=json.load(open("/tmp/release.json"))
+          assert r["tagName"]==m["tag"] and not r["isDraft"] and not r["isPrerelease"], "Staged APK not yet published"
+          assert any(a["name"]==m["apk"] for a in r["assets"]), "Missing published APK"
+          PY
+          tag=$(python3 -c 'import json; print(json.load(open("release-input/release.json"))["tag"])')
+          apk=$(python3 -c 'import json; print(json.load(open("release-input/release.json"))["apk"])')
+          mkdir -p /tmp/deephub-release
+          gh release download "$tag" --pattern "$apk" --dir /tmp/deephub-release
+      - run: python3 -m pip install cos-python-sdk-v5
+      - name: Upload and verify public APK before updating latest.json
+        env:
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+          COS_BUCKET: ${{ vars.COS_BUCKET }}
+          COS_REGION: ${{ vars.COS_REGION }}
+          COS_PUBLIC_BASE: ${{ vars.COS_PUBLIC_BASE }}
+          COS_PREFIX: ${{ vars.COS_PREFIX || 'deephub' }}
+        run: |
+          set -euo pipefail
+          for name in COS_SECRET_ID COS_SECRET_KEY COS_BUCKET COS_REGION COS_PUBLIC_BASE; do
+            if [ -z "${!name}" ]; then echo "::error::Missing configuration: $name"; exit 1; fi
+          done
+          apk=$(python3 -c 'import json; print(json.load(open("release-input/release.json"))["apk"])')
+          python3 release-tools/mirror_cos.py --apk "/tmp/deephub-release/$apk"
