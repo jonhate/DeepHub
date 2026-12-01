@@ -5,12 +5,14 @@ on:
     paths:
       - '**.js'
       - '**.cjs'
+      - 'patch-provider.py'
       - 'release-tools/**'
       - '.github/workflows/regression.yml'
   pull_request:
     paths:
       - '**.js'
       - '**.cjs'
+      - 'patch-provider.py'
       - 'release-tools/**'
       - '.github/workflows/regression.yml'
   workflow_dispatch:
@@ -34,6 +36,18 @@ jobs:
             timeout 60s node "$test"
             echo "::endgroup::"
           done
+      - name: Reproduce provider form error and verify the 1.2.3 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile, pathlib
+          with zipfile.ZipFile('release-input/deephub-1.2.2.apk') as z:
+              pathlib.Path('/tmp/deephub-provider-original.js').write_bytes(z.read('assets/demo/static/js/main.4fc5bb07.js'))
+          PY
+          python3 patch-provider.py
+          node --check patched-main.js
+          node test-provider.cjs /tmp/deephub-provider-original.js patched-main.js
       - name: Record scope
         run: |
-          echo 'Module-level simulated tests only; not a rebuilt 1.2.2 APK, real API, Android device or COS deployment.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Module and provider component tests with unsigned 1.2.3 patch; not a signed release, real API, Android device or COS deployment.' >> "$GITHUB_STEP_SUMMARY"
