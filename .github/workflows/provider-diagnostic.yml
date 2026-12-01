@@ -1,0 +1,77 @@
+name: Diagnose provider form blank screen
+on:
+  push:
+    paths: ['.github/workflows/provider-diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect release bundle
+        run: |
+          python - <<'PY'
+          import zipfile,re
+          with zipfile.ZipFile('release-input/deephub-1.2.2.apk') as z:
+              s=z.read('assets/demo/static/js/main.4fc5bb07.js').decode()
+              for term in ['添加供应商','新增供应商','Add Provider','addProvider','add_provider','providerName','供应商设置']:
+                  matches=list(re.finditer(re.escape(term),s,re.I))
+                  print('TERM',term,len(matches))
+                  for m in matches[:5]:
+                      print(s[max(0,m.start()-350):m.end()+350])
+          PY
+      - name: Install browser test dependency
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Reproduce against exact released web bundle
+        run: |
+          python - <<'PY'
+          import tempfile,zipfile,threading,http.server,functools
+          from playwright.sync_api import sync_playwright
+          with tempfile.TemporaryDirectory() as td:
+              with zipfile.ZipFile('release-input/deephub-1.2.2.apk') as z: z.extractall(td)
+              server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=td))
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+              with sync_playwright() as p:
+                  b=p.chromium.launch(headless=True)
+                  page=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+                  errors=[]
+                  page.on('pageerror',lambda e: (errors.append(str(e)),print('PAGEERROR',e.stack)))
+                  page.route('**/*',lambda r:r.continue_() if r.request.url.startswith('http://127.0.0.1:') else r.abort())
+                  page.add_init_script("window.AndroidBridge={openExternal:()=>JSON.stringify({ok:true}),toast:()=>{}}")
+                  page.goto(f'http://127.0.0.1:{server.server_port}/assets/demo/index.html')
+                  page.wait_for_timeout(1200)
+                  def dump():
+                      print('BODY',page.locator('body').inner_text()[:1500])
+                      print('CONTROLS',page.locator('button,[role=button]').evaluate_all('(xs)=>xs.map(x=>({t:x.innerText,a:x.getAttribute("aria-label"),title:x.title})).slice(0,50)'))
+                  def click(names):
+                      for n in names:
+                          for loc in [page.get_by_role('button',name=n,exact=True),page.get_by_text(n,exact=True),page.locator('[aria-label="'+n+'"],[title="'+n+'"]')]:
+                              for i in range(loc.count()):
+                                  if loc.nth(i).is_visible():
+                                      loc.nth(i).click(timeout=2000)
+                                      page.wait_for_timeout(400)
+                                      print('CLICK',n)
+                                      return True
+                      return False
+                  dump()
+                  if not click(['设置','Settings']):
+                      click(['打开边栏','打开侧栏','Open sidebar','菜单'])
+                      dump()
+                      click(['设置','Settings'])
+                  dump()
+                  click(['供应商','模型供应商','Providers'])
+                  dump()
+                  assert click(['添加供应商','新增供应商','Add provider','Add Provider','添加','Add']), 'Provider entry not reached'
+                  dump()
+                  assert page.locator('#root').inner_text().strip(), 'Root blank after click'
+                  assert not errors,errors
+                  b.close()
+          PY
