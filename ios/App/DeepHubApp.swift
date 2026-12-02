@@ -72,6 +72,13 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUI
     private let lock = NSLock()
     private var ids: [Int:String] = [:]
     private var tasks: [String:URLSessionDataTask] = [:]
+    private struct ExportState {
+        let file: URL
+        let handle: FileHandle
+        let expected: Int
+        var written: Int
+    }
+    private var exports: [String:ExportState] = [:]
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
@@ -93,29 +100,16 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUI
         lock.lock(); let current = Array(tasks.values); lock.unlock()
         current.forEach { $0.cancel() }
         session.invalidateAndCancel()
+        for key in Array(exports.keys) { discardExport(key) }
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "deephub",
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "deephub", message.frameInfo.request.url?.host == "localhost",
               let m = message.body as? [String:Any], let kind = m["kind"] as? String else { return }
         if kind == "external", let s = m["url"] as? String, let u = URL(string:s), u.scheme == "https" {
             UIApplication.shared.open(u); return
         }
-        if kind == "export", let name = m["name"] as? String, let b64 = m["body"] as? String,
-           let bytes = Data(base64Encoded:b64), bytes.count <= 100_000_000 {
-            let safe = URL(fileURLWithPath:name).lastPathComponent
-            guard !safe.isEmpty, safe != ".", safe != ".." else { return }
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            do {
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let url = dir.appendingPathComponent(safe)
-                try bytes.write(to:url, options:.atomic)
-                guard let root = web?.window?.rootViewController else { try? FileManager.default.removeItem(at:dir); return }
-                let sheet = UIActivityViewController(activityItems:[url], applicationActivities:nil)
-                sheet.popoverPresentationController?.sourceView = root.view
-                sheet.completionWithItemsHandler = { _,_,_,_ in try? FileManager.default.removeItem(at:dir) }
-                root.present(sheet, animated:true)
-            } catch { send(["kind":"notice","message":"导出失败：无法写入临时文件"]) }
-            return
+        if kind.hasPrefix("export") {
+            handleExport(kind,m); return
         }
         guard let key = m["id"] as? String else { return }
         if kind == "abort" {
@@ -137,6 +131,54 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUI
         let task = session.dataTask(with:req)
         lock.lock(); ids[task.taskIdentifier] = key; tasks[key] = task; lock.unlock()
         task.resume()
+    }
+    private func discardExport(_ key: String) {
+        if let state=exports.removeValue(forKey:key) {
+            try? state.handle.close()
+            try? FileManager.default.removeItem(at:state.file.deletingLastPathComponent())
+        }
+    }
+    private func handleExport(_ kind: String,_ m: [String:Any]) {
+        guard let id=m["id"] as? String,let key=m["transfer"] as? String else { return }
+        func ack(_ ok:Bool,_ message:String="",_ path:String="") {
+            send(["kind":"exportAck","id":id,"ok":ok,"message":message,"path":path])
+        }
+        do {
+            switch kind {
+            case "exportBegin":
+                guard exports.isEmpty,let name=m["name"] as? String,let size=m["size"] as? Int,size>0,size<=250_000_000 else { ack(false,"文件大小超限或正在导出");return }
+                let safe=URL(fileURLWithPath:name).lastPathComponent
+                guard !safe.isEmpty,safe != ".",safe != ".." else { ack(false,"文件名无效");return }
+                let root=try FileManager.default.url(for:.documentDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+                let dir=root.appendingPathComponent("Exports",isDirectory:true).appendingPathComponent(UUID().uuidString,isDirectory:true)
+                try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+                let file=dir.appendingPathComponent(safe+".partial")
+                guard FileManager.default.createFile(atPath:file.path,contents:nil,attributes:[.protectionKey:FileProtectionType.completeUntilFirstUserAuthentication]) else { try? FileManager.default.removeItem(at:dir);ack(false,"无法创建文件");return }
+                let handle=try FileHandle(forWritingTo:file)
+                exports[key]=ExportState(file:file,handle:handle,expected:size,written:0)
+                ack(true)
+            case "exportChunk":
+                guard var state=exports[key],let offset=m["offset"] as? Int,offset==state.written,
+                      let b64=m["body"] as? String,b64.count<=350_000,let data=Data(base64Encoded:b64),data.count<=262144,
+                      state.written+data.count<=state.expected else { discardExport(key);ack(false,"导出数据不完整");return }
+                try state.handle.write(contentsOf:data);state.written+=data.count;exports[key]=state;ack(true)
+            case "exportEnd":
+                guard let state=exports[key],state.written==state.expected else { discardExport(key);ack(false,"导出文件长度不匹配");return }
+                try state.handle.synchronize();try state.handle.close()
+                let final=state.file.deletingPathExtension()
+                try FileManager.default.moveItem(at:state.file,to:final)
+                exports.removeValue(forKey:key)
+                ack(true,"","DeepHub/Exports/"+final.deletingLastPathComponent().lastPathComponent+"/"+final.lastPathComponent)
+                if let root=presenter() {
+                    let sheet=UIActivityViewController(activityItems:[final],applicationActivities:nil)
+                    sheet.popoverPresentationController?.sourceView=root.view
+                    sheet.popoverPresentationController?.sourceRect=CGRect(x:root.view.bounds.midX,y:root.view.bounds.midY,width:1,height:1)
+                    root.present(sheet,animated:true)
+                }
+            case "exportAbort": discardExport(key);ack(true)
+            default: ack(false,"未知导出操作")
+            }
+        } catch { discardExport(key);ack(false,"文件写入失败："+error.localizedDescription) }
     }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {

@@ -3,7 +3,7 @@
   const native = window.webkit?.messageHandlers?.deephub;
   if (!native) return;
   const post = m => native.postMessage(m);
-  const baseFetch = window.fetch.bind(window), requests = new Map();
+  const baseFetch = window.fetch.bind(window), requests = new Map(), exports = new Map();
   let serial = 0;
   const from64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   function to64(bytes) {
@@ -18,6 +18,13 @@
   }
   window.__DHNativeEvent = e => {
     if(e.kind==='notice'){notice(e.message);return;}
+    if(e.kind==='exportAck'){
+      const pending=exports.get(e.id);
+      if(!pending)return;
+      exports.delete(e.id);clearTimeout(pending.timer);
+      if(e.ok)pending.resolve(e.path||true);else pending.reject(Error(e.message||'文件写入失败'));
+      return;
+    }
     const p=requests.get(e.id); if(!p)return;
     if(e.kind==='response'){
       p.started=true;
@@ -43,7 +50,7 @@
       request.signal.addEventListener('abort',abort,{once:true});
       if(request.signal.aborted){abort();return;}
       try{post({kind:'fetch',id,url:url.href,method:request.method,headers:Object.fromEntries(request.headers.entries()),body});}
-      catch(e){cleanup();reject(e);}
+      catch(e){cleanup();reject(e);try{controller.error(e)}catch{}}
     });
   };
   // Match the exact event contract extracted from Android v1.2.3.
@@ -65,7 +72,7 @@
   async function streamChat(settings,request,controller){
     const id=request.requestId;
     let terminal=false,usage,finishReason;
-    const finish=(type,rest)=>{if(!terminal){terminal=true;emit(id,type,rest);}};
+    const finish=(type,rest)=>{if(!terminal){terminal=true;activeChats.delete(id);emit(id,type,rest);}};
     try{
       const messages=Array.isArray(request.messages)?request.messages.slice():[];
       if(typeof request.systemPrompt==='string'&&request.systemPrompt.trim())messages.unshift({role:'system',content:request.systemPrompt});
@@ -106,7 +113,7 @@
           if(buffer.length>4_000_000)throw Error('流事件过大');
         }
         if(!doneMarker){if(buffer)consume(buffer);consume('');}
-      }finally{if(doneMarker)try{await reader.cancel()}catch{};reader.releaseLock();}
+      }finally{try{await reader.cancel()}catch{};reader.releaseLock();}
       if(controller.signal.aborted)finish('aborted');
       else if(!doneMarker&&!finishReason)finish('error',{message:'连接提前结束，未收到完整结束事件'});
       else if(finishReason==='content_filter')finish('error',{message:'服务端过滤了本次回答'});
@@ -132,13 +139,32 @@
       catch(e){return result(false,e.message);}
     }
   };
-  // Capture explicit download anchors and share locally, not through a remote service.
+  // Await native disk acknowledgement, sending small chunks to avoid giant WebKit messages.
+  function exportCall(kind,fields){
+    const id='x'+(++serial);
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{exports.delete(id);reject(Error('文件写入超时'));},30000);
+      exports.set(id,{resolve,reject,timer});
+      try{post({kind,id,...fields});}catch(e){clearTimeout(timer);exports.delete(id);reject(e);}
+    });
+  }
+  window.DHExportFile=async function(name,blob){
+    if(!(blob instanceof Blob)||!blob.size)throw Error('导出文件为空');
+    if(blob.size>250_000_000)throw Error('文件超过当前 iOS 导出上限 250 MB');
+    const transfer='f'+(++serial);
+    try{
+      await exportCall('exportBegin',{transfer,name:String(name),size:blob.size});
+      for(let offset=0;offset<blob.size;offset+=262144){
+        const data=new Uint8Array(await blob.slice(offset,offset+262144).arrayBuffer());
+        await exportCall('exportChunk',{transfer,offset,body:to64(data)});
+      }
+      return await exportCall('exportEnd',{transfer});
+    }catch(e){try{post({kind:'exportAbort',id:'x'+(++serial),transfer})}catch{};throw e;}
+  };
   const originalClick=HTMLAnchorElement.prototype.click;
   async function exportAnchor(a) {
-    try{
-      const r=await baseFetch(a.href), bytes=new Uint8Array(await r.arrayBuffer());
-      post({kind:'export',name:a.download||'deephub-export.json',body:to64(bytes)});
-    }catch(e){notice('导出失败：'+e.message);}
+    try{const r=await baseFetch(a.href);await window.DHExportFile(a.download||'deephub-export.json',await r.blob());}
+    catch(e){notice('导出失败：'+e.message);}
   }
   HTMLAnchorElement.prototype.click=function(){
     if(this.download && /^(blob:|data:)/.test(this.href)){void exportAnchor(this);return;}

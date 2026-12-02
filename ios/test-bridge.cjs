@@ -51,5 +51,23 @@ async function request(url,init){
  __DHNativeEvent({id:tm.id,kind:'chunk',data:Buffer.from('{"data":[{"id":"test-model"}]}').toString('base64')});__DHNativeEvent({id:tm.id,kind:'end'});
  for(let i=0;i<30&&!events.length;i++)await tick();
  assert.deepEqual(events[0],{requestId:'test1',type:'testResult',ok:true,models:['test-model']});console.log('PASS original provider connection test contract');
+ messages.length=0;
+ const data=Buffer.alloc(600000,23), pending=DHExportFile('backup.zip',new Blob([data]));
+ const chunks=[];let finished=false;
+ for(let i=0;i<100&&!finished;i++){
+   if(!messages.length){await tick();continue;}
+   const m=messages.shift();
+   if(m.kind==='exportBegin'){assert.equal(m.size,data.length);assert.equal(m.name,'backup.zip');}
+   else if(m.kind==='exportChunk'){assert.equal(m.offset,chunks.reduce((n,b)=>n+b.length,0));chunks.push(Buffer.from(m.body,'base64'));}
+   else if(m.kind==='exportEnd'){finished=true;}
+   else throw Error(m.kind);
+   __DHNativeEvent({kind:'exportAck',id:m.id,ok:true,path:finished?'DeepHub/Exports/backup.zip':''});
+ }
+ assert.equal(await pending,'DeepHub/Exports/backup.zip');assert.deepEqual(Buffer.concat(chunks),data);assert.equal(chunks.length,3);console.log('PASS chunked export content and native acknowledgement');
+ const fail=DHExportFile('failure.zip',new Blob(['test']));
+ const rejected=assert.rejects(fail,/disk full/);
+ await tick();const m=messages.shift();assert.equal(m.kind,'exportBegin');__DHNativeEvent({kind:'exportAck',id:m.id,ok:false,message:'disk full'});
+ await rejected;assert.equal(messages.shift().kind,'exportAbort');console.log('PASS failed export is not reported as success');
+
 
 })().catch(e=>{console.error(e);process.exitCode=1});

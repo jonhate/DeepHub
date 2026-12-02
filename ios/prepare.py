@@ -23,6 +23,11 @@ assert (out/'index.html').is_file()
 main=out/'static/js/main.4fc5bb07.js'
 s=main.read_text()
 assert 'DHContext' in s and 'dhProviderPanel' in s
+# Await the iOS chunked export acknowledgement instead of reporting an anchor click as success.
+anchor='async function dhExportFile(name,blob){'
+assert s.count(anchor)==1
+s=s.replace(anchor,anchor+'if(window.DHExportFile)return await window.DHExportFile(name,blob);',1)
+main.write_text(s)
 # Keep all business and UI code; substitute the Android-specific release updater.
 update=out/'update.js'
 assert update.exists()
