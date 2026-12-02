@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Build a static, local-first PWA from the exact v1.2.3 release."""
 import hashlib, json, pathlib, shutil, struct, subprocess, sys, zipfile, zlib
+import os
+if os.environ.get('CF_PAGES') == '1' or os.environ.get('CF_PAGES_BRANCH'):
+    raise SystemExit('RELEASE_GATE: Cloudflare Git builds disabled; use verified CI artifacts.')
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 PWA=ROOT/'pwa'; OUT=PWA/'dist'
 meta=json.loads((ROOT/'release-input/release.json').read_text())

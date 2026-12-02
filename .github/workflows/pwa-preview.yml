@@ -2,51 +2,62 @@ name: DeepHub PWA build and browser checks
 on:
   push:
     branches: [pwa-v1.2.3]
-    paths: ['pwa/**', '.github/workflows/pwa-preview.yml', 'vercel.json']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: deephub-pwa-preview
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Build exact v1.2.3 web runtime
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and test packaged web runtime
         run: |
+          set -euo pipefail
+          if CF_PAGES=1 python3 pwa/prepare.py > /tmp/cf-gate.log 2>&1; then exit 1; fi
+          grep -F 'RELEASE_GATE:' /tmp/cf-gate.log
           python3 pwa/prepare.py
           node --check pwa/dist/adapter.js
           node --check pwa/dist/storage.js
           node --check pwa/dist/sw.js
           node --check pwa/dist/static/js/main.4fc5bb07.js
-          node test-context.cjs
-          node test-output-budget.cjs
+          cp test-context.cjs test-output-budget.cjs pwa/dist/
+          node pwa/dist/test-context.cjs
+          node pwa/dist/test-output-budget.cjs
+          rm pwa/dist/test-context.cjs pwa/dist/test-output-budget.cjs
+          python3 -m py_compile pwa/test-live.py pwa/release-cloudflare.py
       - name: Browser and WebKit regression
         run: |
           pip install playwright
           python -m playwright install --with-deps chromium webkit
           python pwa/test.py
           python pwa/test-storage.py
-      - name: Public endpoint CORS preflight (no credentials)
+      - name: Diagnostics only, not for release
         if: always()
-        run: |
-          for url in https://api.deepseek.com/chat/completions https://api.deepseek.com/v1/chat/completions https://api.deepseek.com/anthropic/v1/messages; do
-            echo "$url"
-            curl -sS --max-time 15 -X OPTIONS -D - -o /dev/null -H 'Origin: https://jonhate.github.io' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' "$url" || true
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: DeepHub-PWA-preview
-          path: |
-            pwa/dist
-            pwa/pwa-*.png
-
+          name: DeepHub-PWA-diagnostics-NOT-FOR-RELEASE
+          path: pwa/pwa-*.png
+          if-no-files-found: ignore
+      - name: Package exact tested artifact
+        run: |
+          set -euo pipefail
+          mkdir release-artifact
+          tar -czf release-artifact/deephub-pwa.tar.gz -C pwa dist
+          printf '%s\n' "$GITHUB_SHA" > release-artifact/COMMIT
+          (cd release-artifact && sha256sum deephub-pwa.tar.gz COMMIT > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeepHub-PWA-VERIFIED-${{ github.sha }}
+          path: release-artifact
+          if-no-files-found: error
       - name: Prepare Pages deployment artifact
-        if: success()
         uses: actions/upload-pages-artifact@v3
         with:
           path: pwa/dist
@@ -69,3 +80,37 @@ jobs:
       - name: Deploy browser-tested preview
         id: deployment
         uses: actions/deploy-pages@v4
+  deploy-cloudflare:
+    if: github.ref == 'refs/heads/pwa-v1.2.3' && vars.PWA_CLOUDFLARE_ENABLED == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeepHub-PWA-VERIFIED-${{ github.sha }}
+          path: release-artifact
+      - name: Verify exact artifact, never rebuild
+        run: |
+          set -euo pipefail
+          cd release-artifact
+          sha256sum -c SHA256SUMS
+          test "$(cat COMMIT)" = "$GITHUB_SHA"
+          tar -xzf deephub-pwa.tar.gz -C ../pwa
+      - name: Install deployment and browser tools
+        run: |
+          npm install --prefix /tmp/deephub-wrangler --no-audit --no-fund wrangler@4
+          pip install playwright
+          python -m playwright install --with-deps chromium webkit
+      - name: Reject stale candidates
+        run: test "$(git ls-remote origin refs/heads/pwa-v1.2.3 | cut -f1)" = "$GITHUB_SHA"
+      - name: Preview, verify, promote and rollback if necessary
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER: /tmp/deephub-wrangler/node_modules/.bin/wrangler
+        run: python3 pwa/release-cloudflare.py
