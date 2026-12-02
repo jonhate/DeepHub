@@ -35,3 +35,99 @@ with sync_playwright() as p:
     context.set_offline(False);page.screenshot(path=str(ROOT.parent/f'pwa-{engine.name}.png'))
     browser.close()
 server.shutdown()
+
+
+# E2E acceptance of original UI and original ZIP exporter/importer.
+# All model traffic is mocked; no real API key or customer data.
+import base64, zipfile, io
+mount=tempfile.TemporaryDirectory()
+(pathlib.Path(mount.name)/'DeepHub').symlink_to(ROOT,target_is_directory=True)
+server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=mount.name))
+threading.Thread(target=server.serve_forever,daemon=True).start()
+url=f'http://127.0.0.1:{server.server_port}/DeepHub/'
+def click(page,names):
+    for name in names:
+        for loc in [page.get_by_role('button',name=name,exact=True),page.get_by_text(name,exact=True),page.locator('[aria-label="'+name+'"]')]:
+            for item in loc.all():
+                if item.is_visible():
+                    item.click(timeout=5000)
+                    return
+    raise AssertionError('Could not click '+str(names)+'; '+page.locator('body').inner_text()[:1200])
+def settings(page):
+    click(page,['Open sidebar','打开侧栏','打开边栏'])
+    click(page,['Settings','设置'])
+def data_tab(page):
+    settings(page)
+    click(page,['Data','数据管理'])
+    page.get_by_text('数据安全与备份',exact=True).wait_for()
+def provider(route):
+    if route.request.url.endswith('/models'):
+        route.fulfill(json={'data':[{'id':'test-model'}]},headers={'access-control-allow-origin':'*'})
+    else:
+        route.fulfill(status=200,headers={'access-control-allow-origin':'*','content-type':'text/event-stream'},body='data: {"choices":[{"delta":{"content":"DH-ROUNDTRIP-ANSWER"},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":4}}\n\ndata: [DONE]\n\n')
+def app_db(page):
+    return page.evaluate("""async()=>{
+        const db=await new Promise((r,j)=>{const q=indexedDB.open('chat-demo',11);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+        const rows=await new Promise((r,j)=>{const q=db.transaction('sessions').objectStore('sessions').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+        db.close();return rows;
+    }""")
+with sync_playwright() as p:
+ for engine in [p.chromium,p.webkit]:
+    browser=engine.launch()
+    ctx=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True)
+    page=ctx.new_page()
+    page.route('https://mock.deephub.invalid/**',provider)
+    page.goto(url)
+    page.wait_for_function("window.DHPWAStorage && document.querySelector('#root')?.innerText.trim()")
+    settings(page)
+    click(page,['自定义'])
+    for label,value in [('名称','PWA E2E provider'),('Base URL','https://mock.deephub.invalid/v1'),('API Key','TEST-ONLY'),('模型 ID','test-model')]:
+        page.get_by_label(label,exact=True).fill(value)
+    click(page,['保存并启用'])
+    click(page,['Close','关闭'])
+    editor=page.locator('textarea:visible').first
+    editor.fill('DH-ROUNDTRIP-QUESTION')
+    click(page,['Send','发送'])
+    page.get_by_text('DH-ROUNDTRIP-ANSWER',exact=True).first.wait_for(timeout=30000)
+    page.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1)",timeout=30000)
+    original=app_db(page)
+    assert len(original)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(original) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(original),original
+    print('PASS',engine.name,'actual provider settings UI, chat UI and persisted conversation',flush=True)
+    data_tab(page)
+    with page.expect_download(timeout=30000) as info:
+        click(page,['Download','下载'])
+    raw=pathlib.Path(info.value.path()).read_bytes()
+    assert len(raw)>100 and zipfile.is_zipfile(io.BytesIO(raw))
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        assert z.testzip() is None
+        assert all(b'TEST-ONLY' not in z.read(n) for n in z.namelist() if not n.endswith('/')), 'API key exported'
+    assert page.evaluate("DHPWAStorage.list().then(x=>x.length===1)")
+    page.evaluate("DHPWAStorage.setFactory(async()=>{throw Error('injected snapshot failure')})")
+    page.on('dialog',lambda d:d.dismiss())
+    assert page.evaluate("DHPWAStorage.beforeImport().then(()=>false,()=>true)")
+    assert app_db(page)==original
+    print('PASS',engine.name,'real ZIP export, no API key, snapshot and fail-closed pre-import',flush=True)
+    fresh=browser.new_context(viewport={'width':390,'height':844})
+    restore=fresh.new_page()
+    restore.goto(url)
+    restore.wait_for_function("window.DHPWAStorage && document.querySelector('#root')?.innerText.trim()")
+    assert restore.evaluate("DHPWAStorage.appCounts().then(x=>x.sessions===0)")
+    count=restore.evaluate("""async b64=>{
+        const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+        const file=new File([bytes],'deepseek_data-test.zip',{type:'application/zip'});
+        let runtime;
+        self.rspackChunkchat_demo.push([[99999991],{},r=>{runtime=r}]);
+        if(!runtime)throw Error('original bundle runtime unavailable');
+        const {checkArchiveFormat,importArchive}=await Promise.all([runtime.e(6061),runtime.e(925)]).then(()=>runtime(8444));
+        await checkArchiveFormat(file,()=>{});
+        await DHPWAStorage.beforeImport();
+        return await importArchive(file,()=>{});
+    }""",base64.b64encode(raw).decode())
+    restored=app_db(restore)
+    assert len(restored)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(restored) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(restored),(count,restored)
+    restore.reload()
+    restore.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1)")
+    assert app_db(restore)==restored
+    print('PASS',engine.name,'original ZIP importer round trip, fresh storage, reload',flush=True)
+    fresh.close();ctx.close();browser.close()
+server.shutdown()
