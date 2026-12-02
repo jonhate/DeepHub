@@ -1,0 +1,36 @@
+name: Preserve verified unsigned iOS preview
+on:
+  push:
+    branches: [archive-ios-preview-v1.2.3]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download exact successful device artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          run=46887841042
+          gh run view "$run" --repo "$repo" --json conclusion,headSha > run.json
+          python3 -c 'import json; r=json.load(open("run.json"));assert r["conclusion"]=="success" and r["headSha"]=="7888ad9df8f55e0c816a2c6246a649ebf4847d5d"'
+          gh run download "$run" --repo "$repo" --name DeepHub-iOS-device-build --dir preview
+          cd preview
+          sha256sum -c DeepHub-iOS-1.2.3-UNSIGNED.sha256
+          unzip -t DeepHub-iOS-1.2.3-UNSIGNED.ipa >/dev/null
+          test -s DeepHub-iOS-Xcode-project.zip
+      - name: Archive as prerelease (not Android stable release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v1.2.3-ios-preview
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Existing preview; refusing to replace its assets"; exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target 7888ad9df8f55e0c816a2c6246a649ebf4847d5d --prerelease --title "DeepHub iOS 1.2.3 unsigned development preview" --notes "UNSIGNED, not directly installable. Original iOS device build passed 10 bridge regression tests and arm64 compilation. Full WebKit and real API/long-history/device acceptance pending. Android stable release unchanged." preview/DeepHub-iOS-1.2.3-UNSIGNED.ipa preview/DeepHub-iOS-1.2.3-UNSIGNED.sha256 preview/DeepHub-iOS-Xcode-project.zip
