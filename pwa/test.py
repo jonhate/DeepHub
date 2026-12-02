@@ -54,6 +54,8 @@ def click(page,names):
                     return
     raise AssertionError('Could not click '+str(names)+'; '+page.locator('body').inner_text()[:1200])
 def settings(page):
+    if page.get_by_text('自定义',exact=True).first.is_visible() or page.get_by_text('数据安全与备份',exact=True).first.is_visible():
+        return
     click(page,['Open sidebar','打开侧栏','打开边栏'])
     click(page,['Settings','设置'])
 def data_tab(page):
@@ -74,7 +76,7 @@ def app_db(page):
 with sync_playwright() as p:
  for engine in [p.chromium,p.webkit]:
     browser=engine.launch()
-    ctx=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True)
+    ctx=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True,service_workers='block')
     page=ctx.new_page()
     page.route('https://mock.deephub.invalid/**',provider)
     page.goto(url)
