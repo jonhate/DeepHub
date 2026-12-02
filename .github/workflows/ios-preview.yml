@@ -1,0 +1,58 @@
+name: iOS port preview
+on:
+  push:
+    branches: [ios-port-v1.2.3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore and audit exact web baseline
+        run: |
+          python3 ios/prepare.py | tee ios-bridge-audit.txt
+          node --check ios/App/bridge.js
+          node --check ios/App/Web/static/js/main.4fc5bb07.js
+          node --check ios/App/Web/update.js
+          node test-context.cjs
+          node test-output-budget.cjs
+      - name: Generate Xcode project
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          cd ios
+          xcodegen generate
+      - name: Build unsigned iOS simulator application
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/DeepHub.xcodeproj -scheme DeepHub -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ios-build CODE_SIGNING_ALLOWED=NO build | tee ios-build.log
+          test -d ios-build/Build/Products/Debug-iphonesimulator/DeepHub.app/Web
+      - name: Simulator launch and screenshot
+        run: |
+          set -e
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in reversed(list(d)) if "iOS" in k for x in d[k] if "iPhone" in x["name"]))')
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" ios-build/Build/Products/Debug-iphonesimulator/DeepHub.app
+          xcrun simctl launch "$UDID" com.deephub.ios
+          sleep 8
+          xcrun simctl io "$UDID" screenshot ios-simulator.png
+          xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "DeepHub"' --style compact > ios-simulator.log
+      - name: Archive simulator bundle and generated project
+        run: |
+          ditto -c -k --keepParent ios-build/Build/Products/Debug-iphonesimulator/DeepHub.app DeepHub-iOS-simulator.zip
+          ditto -c -k --keepParent ios DeepHub-iOS-source.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DeepHub-iOS-preview
+          path: |
+            DeepHub-iOS-simulator.zip
+            DeepHub-iOS-source.zip
+            ios-bridge-audit.txt
+            ios-build.log
+            ios-simulator.png
+            ios-simulator.log
+          if-no-files-found: warn
