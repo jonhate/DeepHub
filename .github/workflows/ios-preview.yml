@@ -30,6 +30,7 @@ jobs:
           xcodebuild -project ios/DeepHub.xcodeproj -scheme DeepHub -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ios-build CODE_SIGNING_ALLOWED=NO build | tee ios-build.log
           test -d ios-build/Build/Products/Debug-iphonesimulator/DeepHub.app/Web
       - name: Simulator launch and screenshot
+        timeout-minutes: 5
         run: |
           set -e
           UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in reversed(list(d)) if "iOS" in k for x in d[k] if "iPhone" in x["name"]))')
@@ -41,6 +42,7 @@ jobs:
           xcrun simctl io "$UDID" screenshot ios-simulator.png
           xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "DeepHub"' --style compact > ios-simulator.log
       - name: Archive simulator bundle and generated project
+        if: always()
         run: |
           ditto -c -k --keepParent ios-build/Build/Products/Debug-iphonesimulator/DeepHub.app DeepHub-iOS-simulator.zip
           ditto -c -k --keepParent ios DeepHub-iOS-source.zip

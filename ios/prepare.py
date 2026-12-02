@@ -42,4 +42,10 @@ for f in out.rglob('*.js'):
     if f==main:
         for m in list(re.finditer(r'AndroidBridge',t))[:50]:
             print('BRIDGE CONTEXT',t[max(0,m.start()-110):m.start()+180].replace('\n',' '))
+# Full original bridge contract for implementing a compatible iOS adapter.
+for anchor, count in [('function dhBridgeInstall',2200),('async function* dhOpenAIStream',6500),('AndroidBridge.testConnection',1700),('typeof bridge.saveBase64File',1400),('async function* dhRequest',1800)]:
+    i=s.find(anchor)
+    if i>=0:
+        print('CONTRACT',anchor, s[max(0,i-200):i+count].replace('\n',' '))
+print('INDEX HEAD', (out/'index.html').read_text()[:2600])
 print('Extracted exact v1.2.3 web UI; iOS update override applied')

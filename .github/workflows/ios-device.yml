@@ -33,7 +33,7 @@ jobs:
           test -d "$APP/Web"
           test -f "$APP/bridge.js"
           file "$APP/DeepHub"
-          lipo -verify_arch arm64 "$APP/DeepHub"
+          lipo "$APP/DeepHub" -verify_arch arm64
           mkdir -p unsigned-device/Payload
           ditto "$APP" unsigned-device/Payload/DeepHub.app
           printf '%s\n' 'UNSIGNED: requires Apple development or distribution signing and device validation. Not directly installable.' > unsigned-device/README.txt
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: DeepHub-iOS-device-UNSIGNED
+          name: DeepHub-iOS-device-build
           path: |
             DeepHub-iOS-1.2.3-UNSIGNED.ipa
             DeepHub-iOS-1.2.3-UNSIGNED.sha256

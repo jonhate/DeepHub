@@ -1,0 +1,14 @@
+name: iOS original bridge contract
+on:
+  push:
+    branches: [ios-port-v1.2.3]
+    paths: ['ios/prepare.py', '.github/workflows/ios-contract.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 ios/prepare.py
