@@ -1,8 +1,18 @@
 import functools,http.server,json,pathlib,threading,tempfile
 from playwright.sync_api import sync_playwright
 ROOT=pathlib.Path(__file__).resolve().parent/'dist'
+
+class PagesRedirectHandler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        # Cloudflare Pages canonicalizes index.html to its parent directory.
+        if self.path.split('?',1)[0]=='/DeepHub/index.html':
+            self.send_response(308)
+            self.send_header('Location','/DeepHub/')
+            self.end_headers()
+            return
+        return super().do_GET()
 mount=tempfile.TemporaryDirectory(); (pathlib.Path(mount.name)/'DeepHub').symlink_to(ROOT,target_is_directory=True)
-server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=mount.name))
+server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(PagesRedirectHandler,directory=mount.name))
 threading.Thread(target=server.serve_forever,daemon=True).start()
 url=f'http://127.0.0.1:{server.server_port}/DeepHub/'
 with sync_playwright() as p:
@@ -30,6 +40,11 @@ with sync_playwright() as p:
     assert any(e.get('type')=='done' and e.get('usage',{}).get('completion_tokens')==3 for e in events),events
     print('PASS',engine.name,'mock provider model list, streaming and token usage')
     page.wait_for_function("navigator.serviceWorker.controller!==null",timeout=45000)
+    assert page.evaluate("""async()=>{const k=(await caches.keys()).filter(k=>k.startsWith('deephub-pwa-static-'));if(k.length!==1)return false;const c=await caches.open(k[0]);const r=await c.match(location.href);return !!r&&r.ok&&!r.redirected&&!(await c.match(new URL('index.html',location.href)));}"""),'canonical shell cache'
+    page.reload(wait_until='load')
+    page.wait_for_function("document.querySelector('#root')?.innerText.trim()")
+    assert not errors,errors
+    print('PASS',engine.name,'Cloudflare redirect-compatible controlled reload')
     context.set_offline(True);page.reload(wait_until='load');page.wait_for_function("document.querySelector('#root')?.innerText.trim()",timeout=30000)
     print('PASS',engine.name,'offline application shell')
     context.set_offline(False);page.screenshot(path=str(ROOT.parent/f'pwa-{engine.name}.png'))

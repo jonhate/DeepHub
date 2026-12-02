@@ -68,6 +68,8 @@ manifest={'id':'./','name':'DeepHub','short_name':'DeepHub','lang':'zh-CN','star
 (OUT/'.nojekyll').touch()
 assets=sorted(str(p.relative_to(OUT)).replace('\\','/') for p in OUT.rglob('*') if p.is_file() and p.name!='.nojekyll')
 digest=hashlib.sha256()
+# Worker-only fixes must invalidate the old static cache as well.
+digest.update((PWA/'sw-template.js').read_bytes())
 for a in assets:digest.update(a.encode());digest.update((OUT/a).read_bytes())
 sw=(PWA/'sw-template.js').read_text().replace('__VERSION__',digest.hexdigest()[:16]).replace('__ASSETS__',json.dumps(['./'+a for a in assets]))
 (OUT/'sw.js').write_text(sw)
