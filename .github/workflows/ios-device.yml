@@ -1,0 +1,53 @@
+name: iOS device build (unsigned)
+on:
+  push:
+    branches: [ios-port-v1.2.3]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-device.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  device:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify bridge and original web runtime
+        run: |
+          set -o pipefail
+          node ios/test-bridge.cjs
+          python3 ios/prepare.py | tee ios-bridge-audit.txt
+          node --check ios/App/Web/static/js/main.4fc5bb07.js
+      - name: Generate project
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          cd ios
+          xcodegen generate
+      - name: Compile iPhone and iPad device binary
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/DeepHub.xcodeproj -scheme DeepHub -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ios-device-build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tee ios-device-build.log
+          APP=ios-device-build/Build/Products/Release-iphoneos/DeepHub.app
+          test -d "$APP/Web"
+          test -f "$APP/bridge.js"
+          file "$APP/DeepHub"
+          lipo -verify_arch arm64 "$APP/DeepHub"
+          mkdir -p unsigned-device/Payload
+          ditto "$APP" unsigned-device/Payload/DeepHub.app
+          printf '%s\n' 'UNSIGNED: requires Apple development or distribution signing and device validation. Not directly installable.' > unsigned-device/README.txt
+          (cd unsigned-device && zip -qr ../DeepHub-iOS-1.2.3-UNSIGNED.ipa Payload)
+          shasum -a 256 DeepHub-iOS-1.2.3-UNSIGNED.ipa > DeepHub-iOS-1.2.3-UNSIGNED.sha256
+          ditto -c -k --keepParent ios DeepHub-iOS-Xcode-project.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DeepHub-iOS-device-UNSIGNED
+          path: |
+            DeepHub-iOS-1.2.3-UNSIGNED.ipa
+            DeepHub-iOS-1.2.3-UNSIGNED.sha256
+            DeepHub-iOS-Xcode-project.zip
+            ios-bridge-audit.txt
+            ios-device-build.log
+          if-no-files-found: warn

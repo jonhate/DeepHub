@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const messages=[];
+global.window=global;
+global.location={href:'deephub://localhost/index.html',origin:'deephub://localhost'};
+global.HTMLAnchorElement=class {click(){}};
+global.document={addEventListener(){},createElement(){return {style:{},remove(){}}},body:{append(){}}};
+global.webkit={messageHandlers:{deephub:{postMessage:m=>messages.push(m)}}};
+vm.runInThisContext(fs.readFileSync(__dirname+'/App/bridge.js','utf8'));
+const tick=()=>new Promise(r=>setImmediate(r));
+async function request(url,init){
+ const pending=fetch(url,init);
+ for(let i=0;i<20&&!messages.some(m=>m.kind==='fetch');i++)await tick();
+ const m=messages.shift();assert.equal(m.kind,'fetch');return {pending,m};
+}
+(async()=>{
+ const a=await request('https://api.example.com/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer TEST-ONLY','Content-Type':'application/json'},body:'{"stream":true}'});
+ assert.equal(a.m.method,'POST');assert.equal(a.m.headers.authorization,'Bearer TEST-ONLY');
+ assert.equal(Buffer.from(a.m.body,'base64').toString(),'{"stream":true}');
+ __DHNativeEvent({id:a.m.id,kind:'response',status:200,headers:{'content-type':'text/event-stream'}});
+ const response=await a.pending;assert.equal(response.status,200);
+ const reader=response.body.getReader();
+ const text='data: 中文🙂\n\n',bytes=Buffer.from(text);
+ __DHNativeEvent({id:a.m.id,kind:'chunk',data:bytes.subarray(0,8).toString('base64')});
+ __DHNativeEvent({id:a.m.id,kind:'chunk',data:bytes.subarray(8).toString('base64')});
+ __DHNativeEvent({id:a.m.id,kind:'end'});
+ const out=[];for(;;){const {value,done}=await reader.read();if(done)break;out.push(value)}
+ assert.equal(Buffer.concat(out).toString(),text);console.log('PASS exact UTF-8 streaming bytes and request encoding');
+ const b=await request('https://api.example.com/error');__DHNativeEvent({id:b.m.id,kind:'response',status:401,headers:{}});
+ const br=await b.pending;assert.equal(br.ok,false);__DHNativeEvent({id:b.m.id,kind:'chunk',data:Buffer.from('unauthorized').toString('base64')});__DHNativeEvent({id:b.m.id,kind:'end'});assert.equal(await br.text(),'unauthorized');console.log('PASS HTTP error returned without hiding body');
+ const controller=new AbortController();const c=await request('https://api.example.com/slow',{signal:controller.signal});controller.abort();await assert.rejects(c.pending,{name:'AbortError'});assert.deepEqual(messages.shift(),{kind:'abort',id:c.m.id});console.log('PASS abort before response');
+ const d=await request('https://api.example.com/disconnect');__DHNativeEvent({id:d.m.id,kind:'response',status:200,headers:{}});const dr=(await d.pending).body.getReader();__DHNativeEvent({id:d.m.id,kind:'error',message:'offline'});await assert.rejects(dr.read(),/offline/);console.log('PASS network failure after response');
+ const e=await request('https://api.example.com/offline');const rejection=assert.rejects(e.pending,/offline/);__DHNativeEvent({id:e.m.id,kind:'error',message:'offline'});await rejection;console.log('PASS network failure before response');
+ assert.equal(JSON.parse(AndroidBridge.openExternal('https://example.com')).ok,true);assert.equal(messages.shift().kind,'external');console.log('PASS external link bridge');
+})().catch(e=>{console.error(e);process.exitCode=1});
