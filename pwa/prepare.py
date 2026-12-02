@@ -71,4 +71,15 @@ digest=hashlib.sha256()
 for a in assets:digest.update(a.encode());digest.update((OUT/a).read_bytes())
 sw=(PWA/'sw-template.js').read_text().replace('__VERSION__',digest.hexdigest()[:16]).replace('__ASSETS__',json.dumps(['./'+a for a in assets]))
 (OUT/'sw.js').write_text(sw)
+# Cloudflare Pages consumes this static response policy, not part of the offline cache.
+# All script names can stay identical across DeepHub releases; revalidate rather than mark immutable.
+(OUT/'_headers').write_text("""/*
+  Cache-Control: no-cache
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), geolocation=()
+/sw.js
+  Service-Worker-Allowed: /
+""")
 print('Prepared static PWA',len(assets),'files, build',digest.hexdigest()[:16])
