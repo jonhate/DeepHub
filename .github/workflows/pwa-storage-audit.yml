@@ -1,0 +1,13 @@
+name: PWA original storage audit
+on:
+  push:
+    branches: [pwa-v1.2.3]
+    paths: ['pwa/audit-storage.py', '.github/workflows/pwa-storage-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 pwa/prepare.py && python3 pwa/audit-storage.py
