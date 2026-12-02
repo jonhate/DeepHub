@@ -1,6 +1,11 @@
 {
-  "tag": "v1.2.2",
-  "apk": "deephub-1.2.2.apk",
-  "sha256": "864293672708182038f750077cd7a1eae369cd43a8fe414f647fe90500e6ff5f",
-  "versionCode": 14
+  "tag": "v1.2.3",
+  "apk": "deephub-1.2.3.apk",
+  "sha256": "0531640a4fade8bee9046cb386ac2fef36a3176ef11b2bc418b3d9401a8c4274",
+  "versionCode": 15,
+  "size": 2846738,
+  "base": "deephub-1.2.2.apk",
+  "base_sha256": "864293672708182038f750077cd7a1eae369cd43a8fe414f647fe90500e6ff5f",
+  "delta": "deephub-1.2.3.delta",
+  "delta_sha256": "e5b9fb5456aa213b6a8f6468ed8019c5b45ae9f4140788846d6dfd1f473f1199"
 }

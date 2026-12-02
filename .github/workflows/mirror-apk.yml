@@ -25,6 +25,8 @@ jobs:
           ref: main
       - run: python3 release-tools/mirror_cos.py --self-test
       - run: node release-tools/test-update-mirror.cjs
+      - name: Restore exact signed APK from release input if needed
+        run: python3 release-tools/restore_signed_apk.py
       - name: Verify current signed release input
         env:
           COS_PUBLIC_BASE: https://download.example.test/deephub

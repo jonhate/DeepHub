@@ -1,0 +1,3 @@
+# DeepHub v1.2.3
+
+Fix provider form blank screen (React error 137). The provider component regression reproduces the original crash and checks the patched form with mocked storage. CI regression succeeded at d1fc1243. APK is signed with the existing certificate, versionCode 15, package com.ds.mobilechat. Android real-device and real API checks remain pending; back up chats before upgrading and do not uninstall. The signed APK is transported as a binary delta from 1.2.2; CI reconstructs exact original bytes, checks hashes and official Android signature before publishing. No signing secrets are in the repository.

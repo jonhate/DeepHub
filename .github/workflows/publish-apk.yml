@@ -6,6 +6,8 @@ on:
       - '.github/workflows/publish-apk.yml'
       - 'release-input/release.json'
       - 'release-input/*.apk'
+      - 'release-input/*.delta'
+      - 'release-tools/restore_signed_apk.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +24,8 @@ jobs:
       sha256: ${{ steps.verify.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
+      - name: Restore exact signed APK from release input if needed
+        run: python3 release-tools/restore_signed_apk.py
       - name: Verify release manifest, APK hash, package, version and signing certificate
         id: verify
         shell: bash
@@ -67,6 +71,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Restore exact signed APK from release input if needed
+        run: python3 release-tools/restore_signed_apk.py
       - name: Create draft, verify uploaded asset and publish
         shell: bash
         env:
