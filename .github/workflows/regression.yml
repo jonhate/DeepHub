@@ -81,14 +81,14 @@ jobs:
           out.mkdir()
           with zipfile.ZipFile(pathlib.Path('release-input')/m['apk']) as z:
               assert z.testzip() is None
-              for name in ('context.js','output-budget.js','static/js/main.4fc5bb07.js'):
+              for name in ('context.js','summary-transport.js','output-budget.js','static/js/main.4fc5bb07.js'):
                   target=out/name
                   target.parent.mkdir(parents=True,exist_ok=True)
                   target.write_bytes(z.read('assets/demo/'+name))
-          for name in ('test-context.cjs','test-output-budget.cjs'):
+          for name in ('test-context-packaged.cjs','test-output-budget.cjs'):
               shutil.copyfile(name,out/name)
           PY
           node --check /tmp/deephub-signed-web/static/js/main.4fc5bb07.js
-          timeout 60s node /tmp/deephub-signed-web/test-context.cjs
+          timeout 60s node /tmp/deephub-signed-web/test-context-packaged.cjs
           timeout 60s node /tmp/deephub-signed-web/test-output-budget.cjs
           timeout 60s node test-provider.cjs --fixed-only /tmp/deephub-signed-web/static/js/main.4fc5bb07.js
