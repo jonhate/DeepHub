@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Build a static, local-first PWA from the exact v1.2.3 release."""
+import hashlib, json, pathlib, shutil, struct, subprocess, sys, zipfile, zlib
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+PWA=ROOT/'pwa'; OUT=PWA/'dist'
+meta=json.loads((ROOT/'release-input/release.json').read_text())
+assert meta['tag']=='v1.2.3'
+subprocess.run([sys.executable,str(ROOT/'release-tools/restore_signed_apk.py')],check=True)
+apk=ROOT/'release-input'/meta['apk']
+assert hashlib.sha256(apk.read_bytes()).hexdigest()==meta['sha256']
+if OUT.exists(): shutil.rmtree(OUT)
+OUT.mkdir()
+with zipfile.ZipFile(apk) as archive:
+    assert archive.testzip() is None
+    for name in archive.namelist():
+        if not name.startswith('assets/demo/') or name.endswith('/'): continue
+        rel=pathlib.PurePosixPath(name.removeprefix('assets/demo/'))
+        assert not rel.is_absolute() and '..' not in rel.parts
+        file=OUT.joinpath(*rel.parts)
+        file.parent.mkdir(parents=True,exist_ok=True)
+        file.write_bytes(archive.read(name))
+for name in ('adapter.js','install.js'): shutil.copyfile(PWA/name,OUT/name)
+# Preserve the original dialogs, but remove Android-only automatic APK update checks.
+update=OUT/'update.js'
+original=update.read_text()
+import re
+original=re.sub(r'if\(typeof document[^\n]*setTimeout[^\n]*','',original)
+update.write_text(original+'''
+;window.DHUpdate.check=async function(manual=false){
+ if(manual)await window.DHUpdate.dialog("DeepHub 网页版","网页版本随网站更新。iPhone：Safari → 分享 → 添加到主屏幕。\\n聊天及 API Key 保存在当前浏览器；请定期导出备份。",[["关闭",null]]);
+};
+''')
+index=OUT/'index.html'
+html=index.read_text()
+assert html.count('</head>')==1 and html.count('<script defer src="static/js/main.4fc5bb07.js"></script>')==1
+html=html.replace('<script defer src="static/js/main.4fc5bb07.js"></script>','<script defer src="adapter.js"></script><script defer src="static/js/main.4fc5bb07.js"></script><script defer src="install.js"></script>')
+html=html.replace('</head>','<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DeepHub"><meta name="apple-mobile-web-app-status-bar-style" content="default"></head>')
+index.write_text(html)
+# Original app icon if available in web assets; otherwise deterministic neutral DH mark.
+def png(n):
+    def chunk(t,b):return struct.pack('!I',len(b))+t+b+struct.pack('!I',zlib.crc32(t+b)&0xffffffff)
+    rows=[]
+    for y in range(n):
+        row=bytearray([0])
+        for x in range(n):
+            u=x/n;v=y/n
+            mark=(.25<u<.34 and .28<v<.72) or (.34<u<.51 and (.28<v<.36 or .64<v<.72)) or (.49<u<.56 and .34<v<.66) or (.61<u<.68 and .28<v<.72) or (.76<u<.83 and .28<v<.72) or (.68<u<.76 and .46<v<.54)
+            row.extend((255,255,255) if mark else (40,91,190))
+        rows.append(row)
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',n,n,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b'')
+for n in (192,512):(OUT/f'icon-{n}.png').write_bytes(png(n))
+manifest={'id':'./','name':'DeepHub','short_name':'DeepHub','lang':'zh-CN','start_url':'./','scope':'./','display':'standalone','background_color':'#ffffff','theme_color':'#ffffff','icons':[{'src':f'icon-{n}.png','sizes':f'{n}x{n}','type':'image/png'} for n in (192,512)]}
+(OUT/'manifest.webmanifest').write_text(json.dumps(manifest,ensure_ascii=False))
+(OUT/'.nojekyll').touch()
+assets=sorted(str(p.relative_to(OUT)).replace('\\','/') for p in OUT.rglob('*') if p.is_file() and p.name!='.nojekyll')
+digest=hashlib.sha256()
+for a in assets:digest.update(a.encode());digest.update((OUT/a).read_bytes())
+sw=(PWA/'sw-template.js').read_text().replace('__VERSION__',digest.hexdigest()[:16]).replace('__ASSETS__',json.dumps(['./'+a for a in assets]))
+(OUT/'sw.js').write_text(sw)
+print('Prepared static PWA',len(assets),'files, build',digest.hexdigest()[:16])

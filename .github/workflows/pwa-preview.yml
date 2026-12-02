@@ -1,0 +1,43 @@
+name: DeepHub PWA build and browser checks
+on:
+  push:
+    branches: [pwa-v1.2.3]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deephub-pwa-preview
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build exact v1.2.3 web runtime
+        run: |
+          python3 pwa/prepare.py
+          node --check pwa/dist/adapter.js
+          node --check pwa/dist/sw.js
+          node --check pwa/dist/static/js/main.4fc5bb07.js
+          node test-context.cjs
+          node test-output-budget.cjs
+      - name: Browser and WebKit regression
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium webkit
+          python pwa/test.py
+      - name: Public endpoint CORS preflight (no credentials)
+        if: always()
+        run: |
+          for url in https://api.deepseek.com/chat/completions https://api.deepseek.com/v1/chat/completions https://api.deepseek.com/anthropic/v1/messages; do
+            echo "$url"
+            curl -sS --max-time 15 -X OPTIONS -D - -o /dev/null -H 'Origin: https://deephub-pwa.vercel.app' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' "$url" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DeepHub-PWA-preview
+          path: |
+            pwa/dist
+            pwa/pwa-*.png
