@@ -7,6 +7,7 @@ on:
       - '**.cjs'
       - 'patch-provider.py'
       - 'release-tools/**'
+      - 'release-input/**'
       - '.github/workflows/regression.yml'
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - '**.cjs'
       - 'patch-provider.py'
       - 'release-tools/**'
+      - 'release-input/**'
       - '.github/workflows/regression.yml'
   workflow_dispatch:
   workflow_call:
@@ -52,3 +54,41 @@ jobs:
       - name: Record scope
         run: |
           echo 'Module and provider component tests with unsigned 1.2.3 patch; not a signed release, real API, Android device or COS deployment.' >> "$GITHUB_STEP_SUMMARY"
+  signed-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Restore and independently verify exact APK input
+        run: |
+          python3 release-tools/restore_signed_apk.py
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          p=pathlib.Path('release-input')
+          m=json.loads((p/'release.json').read_text())
+          assert hashlib.sha256((p/m['apk']).read_bytes()).hexdigest()==m['sha256']
+          PY
+      - name: Verify functional behavior of the exact signed APK web assets
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, zipfile, shutil
+          m=json.loads(pathlib.Path('release-input/release.json').read_text())
+          out=pathlib.Path('/tmp/deephub-signed-web')
+          out.mkdir()
+          with zipfile.ZipFile(pathlib.Path('release-input')/m['apk']) as z:
+              assert z.testzip() is None
+              for name in ('context.js','output-budget.js','static/js/main.4fc5bb07.js'):
+                  target=out/name
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  target.write_bytes(z.read('assets/demo/'+name))
+          for name in ('test-context.cjs','test-output-budget.cjs'):
+              shutil.copyfile(name,out/name)
+          PY
+          node --check /tmp/deephub-signed-web/static/js/main.4fc5bb07.js
+          timeout 60s node /tmp/deephub-signed-web/test-context.cjs
+          timeout 60s node /tmp/deephub-signed-web/test-output-budget.cjs
+          timeout 60s node test-provider.cjs --fixed-only /tmp/deephub-signed-web/static/js/main.4fc5bb07.js
