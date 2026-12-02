@@ -19,7 +19,7 @@ with zipfile.ZipFile(apk) as archive:
         file=OUT.joinpath(*rel.parts)
         file.parent.mkdir(parents=True,exist_ok=True)
         file.write_bytes(archive.read(name))
-for name in ('adapter.js','install.js'): shutil.copyfile(PWA/name,OUT/name)
+for name in ('adapter.js','install.js','storage.js'): shutil.copyfile(PWA/name,OUT/name)
 # Preserve the original dialogs, but remove Android-only automatic APK update checks.
 update=OUT/'update.js'
 original=update.read_text()
@@ -33,9 +33,23 @@ update.write_text(original+'''
 index=OUT/'index.html'
 html=index.read_text()
 assert html.count('</head>')==1 and html.count('<script defer src="static/js/main.4fc5bb07.js"></script>')==1
-html=html.replace('<script defer src="static/js/main.4fc5bb07.js"></script>','<script defer src="adapter.js"></script><script defer src="static/js/main.4fc5bb07.js"></script><script defer src="install.js"></script>')
+html=html.replace('<script defer src="static/js/main.4fc5bb07.js"></script>','<script defer src="adapter.js"></script><script defer src="storage.js"></script><script defer src="static/js/main.4fc5bb07.js"></script><script defer src="install.js"></script>')
 html=html.replace('</head>','<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DeepHub"><meta name="apple-mobile-web-app-status-bar-style" content="default"></head>')
 index.write_text(html)
+# Integrate into the exact original data-management/export/import path.
+main=OUT/'static/js/main.4fc5bb07.js'
+s=main.read_text()
+def patch(old,new):
+ global s
+ assert s.count(old)==1,(old,s.count(old))
+ s=s.replace(old,new,1)
+# Reuse the exact original exporter, including its locale argument.
+patch('description:r("historyExportDescription"),status:c,action:',
+      'description:(window.DHPWAStorage.setFactory(async()=>{const{createArchive:i}=await Promise.all([n.e(6061),n.e(5856)]).then(n.bind(n,8499));return i(r())}),(0,a.jsxs)("div",{children:[r("historyExportDescription"),(0,a.jsx)("button",{type:"button",style:{display:"block",marginTop:8,padding:"6px 10px",border:"1px solid currentColor",borderRadius:6},onClick:()=>window.DHPWAStorage.openPanel(),children:"数据安全与备份"})]})),status:c,action:')
+patch('path=await dhExportFile(e,t);','path=await (window.DHPWAStorage.captureExport(t).then(()=>dhExportFile(e,t)));')
+patch('await t(e,setProgress);setProgress({stage:"preparing"});return eU(()=>r(e,setProgress))',
+      'await t(e,setProgress);await window.DHPWAStorage.beforeImport();setProgress({stage:"preparing"});return eU(()=>r(e,setProgress))')
+main.write_text(s)
 # Original app icon if available in web assets; otherwise deterministic neutral DH mark.
 def png(n):
     def chunk(t,b):return struct.pack('!I',len(b))+t+b+struct.pack('!I',zlib.crc32(t+b)&0xffffffff)

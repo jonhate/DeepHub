@@ -12,13 +12,14 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Build exact v1.2.3 web runtime
         run: |
           python3 pwa/prepare.py
           node --check pwa/dist/adapter.js
+          node --check pwa/dist/storage.js
           node --check pwa/dist/sw.js
           node --check pwa/dist/static/js/main.4fc5bb07.js
           node test-context.cjs
@@ -28,6 +29,7 @@ jobs:
           pip install playwright
           python -m playwright install --with-deps chromium webkit
           python pwa/test.py
+          python pwa/test-storage.py
       - name: Public endpoint CORS preflight (no credentials)
         if: always()
         run: |
@@ -49,6 +51,7 @@ jobs:
         with:
           path: pwa/dist
   deploy-preview:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     permissions:
       pages: write
