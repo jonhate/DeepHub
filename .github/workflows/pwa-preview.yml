@@ -26,6 +26,7 @@ jobs:
           node --check pwa/dist/adapter.js
           node --check pwa/dist/storage.js
           node --check pwa/dist/reliability.js
+          node pwa/test-reliability.cjs
           node --check pwa/dist/sw.js
           node --check pwa/dist/static/js/main.4fc5bb07.js
           cp test-context-packaged.cjs test-output-budget.cjs pwa/dist/

@@ -69,6 +69,7 @@ async function status(){
 }
 async function beforeImport(){
  const counts=await appCounts();
+ if(counts.sessions!==counts.sessionSummaries)throw Error('会话与索引不一致，已停止导入。请先备份并检查现有数据。');
  if(!counts.sessions)return null;
  if(!factory)throw Error('备份入口尚未初始化，请先打开数据管理并创建快照');
  if(busy)throw Error('正在创建备份，请稍后再导入');
