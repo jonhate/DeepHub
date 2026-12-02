@@ -1,9 +1,10 @@
-import functools,http.server,json,pathlib,threading
+import functools,http.server,json,pathlib,threading,tempfile
 from playwright.sync_api import sync_playwright
 ROOT=pathlib.Path(__file__).resolve().parent/'dist'
-server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=ROOT))
+mount=tempfile.TemporaryDirectory(); (pathlib.Path(mount.name)/'DeepHub').symlink_to(ROOT,target_is_directory=True)
+server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=mount.name))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-url=f'http://127.0.0.1:{server.server_port}/'
+url=f'http://127.0.0.1:{server.server_port}/DeepHub/'
 with sync_playwright() as p:
  for engine in [p.chromium,p.webkit]:
     browser=engine.launch()

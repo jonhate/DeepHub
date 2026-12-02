@@ -2,6 +2,7 @@ name: DeepHub PWA build and browser checks
 on:
   push:
     branches: [pwa-v1.2.3]
+    paths: ['pwa/**', '.github/workflows/pwa-preview.yml', 'vercel.json']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,7 +33,7 @@ jobs:
         run: |
           for url in https://api.deepseek.com/chat/completions https://api.deepseek.com/v1/chat/completions https://api.deepseek.com/anthropic/v1/messages; do
             echo "$url"
-            curl -sS --max-time 15 -X OPTIONS -D - -o /dev/null -H 'Origin: https://deephub-pwa.vercel.app' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' "$url" || true
+            curl -sS --max-time 15 -X OPTIONS -D - -o /dev/null -H 'Origin: https://jonhate.github.io' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' "$url" || true
           done
       - uses: actions/upload-artifact@v4
         if: always()
@@ -41,3 +42,27 @@ jobs:
           path: |
             pwa/dist
             pwa/pwa-*.png
+
+      - name: Prepare Pages deployment artifact
+        if: success()
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pwa/dist
+  deploy-preview:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Deploy browser-tested preview
+        id: deployment
+        uses: actions/deploy-pages@v4
