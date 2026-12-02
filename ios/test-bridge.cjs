@@ -32,4 +32,24 @@ async function request(url,init){
  const d=await request('https://api.example.com/disconnect');__DHNativeEvent({id:d.m.id,kind:'response',status:200,headers:{}});const dr=(await d.pending).body.getReader();__DHNativeEvent({id:d.m.id,kind:'error',message:'offline'});await assert.rejects(dr.read(),/offline/);console.log('PASS network failure after response');
  const e=await request('https://api.example.com/offline');const rejection=assert.rejects(e.pending,/offline/);__DHNativeEvent({id:e.m.id,kind:'error',message:'offline'});await rejection;console.log('PASS network failure before response');
  assert.equal(JSON.parse(AndroidBridge.openExternal('https://example.com')).ok,true);assert.equal(messages.shift().kind,'external');console.log('PASS external link bridge');
+ const events=[];global.__nativeEvent=e=>events.push(e);
+ assert.equal(JSON.parse(AndroidBridge.saveSettings(JSON.stringify({baseUrl:'https://api.example.com/v1',apiKey:'TEST-ONLY',model:'test'}))).ok,true);
+ assert.equal(JSON.parse(AndroidBridge.sendChat(JSON.stringify({requestId:'chat1',messages:[{role:'user',content:'你好'}],model:'test'}))).ok,true);
+ for(let i=0;i<20&&!messages.length;i++)await tick();
+ const cm=messages.shift();assert.equal(cm.url,'https://api.example.com/v1/chat/completions');assert.equal(JSON.parse(Buffer.from(cm.body,'base64')).model,'test');
+ __DHNativeEvent({id:cm.id,kind:'response',status:200,headers:{'content-type':'text/event-stream'}});
+ const stream='data: {"choices":[{"delta":{"reasoning_content":"思考"}}]}\n\ndata: {"choices":[{"delta":{"content":"你好"},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3}}\n\ndata: [DONE]\n\n';
+ const raw=Buffer.from(stream);for(let i=0;i<raw.length;i+=7)__DHNativeEvent({id:cm.id,kind:'chunk',data:raw.subarray(i,i+7).toString('base64')});
+ __DHNativeEvent({id:cm.id,kind:'end'});for(let i=0;i<30&&!events.some(e=>e.type==='done');i++)await tick();
+ assert.deepEqual(events.filter(e=>e.type==='delta'||e.type==='reasoning').map(e=>[e.type,e.content]),[['reasoning','思考'],['delta','你好']]);assert.equal(events.find(e=>e.type==='done').usage.completion_tokens,3);console.log('PASS original Android-compatible chat event contract');
+ // reader cancellation after [DONE] may enqueue native abort only if transport not already closed.
+ messages.length=0;events.length=0;
+ assert.equal(JSON.parse(AndroidBridge.testConnection('test1',JSON.stringify({baseUrl:'https://api.example.com/v1/',apiKey:'TEST-ONLY'}))).ok,true);
+ for(let i=0;i<20&&!messages.length;i++)await tick();
+ const tm=messages.shift();assert.equal(tm.url,'https://api.example.com/v1/models');
+ __DHNativeEvent({id:tm.id,kind:'response',status:200,headers:{}});
+ __DHNativeEvent({id:tm.id,kind:'chunk',data:Buffer.from('{"data":[{"id":"test-model"}]}').toString('base64')});__DHNativeEvent({id:tm.id,kind:'end'});
+ for(let i=0;i<30&&!events.length;i++)await tick();
+ assert.deepEqual(events[0],{requestId:'test1',type:'testResult',ok:true,models:['test-model']});console.log('PASS original provider connection test contract');
+
 })().catch(e=>{console.error(e);process.exitCode=1});
