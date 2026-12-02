@@ -3,7 +3,6 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/publish-apk.yml'
       - 'release-input/release.json'
       - 'release-input/*.apk'
       - 'release-input/*.delta'
@@ -15,6 +14,8 @@ concurrency:
   group: deephub-apk-release
   cancel-in-progress: false
 jobs:
+  regression:
+    uses: ./.github/workflows/regression.yml
   verify:
     runs-on: ubuntu-latest
     outputs:
@@ -63,8 +64,30 @@ jobs:
               print('Verified APK SHA-256, Android signature and version')
               f.write(f'ready=true\ntag={tag}\napk={apk}\nsha256={sha}\n')
           PY
+      - name: Verify functional behavior of the exact signed APK web assets
+        if: steps.verify.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, zipfile, shutil
+          m=json.loads(pathlib.Path('release-input/release.json').read_text())
+          out=pathlib.Path('/tmp/deephub-signed-web')
+          out.mkdir()
+          with zipfile.ZipFile(pathlib.Path('release-input')/m['apk']) as z:
+              assert z.testzip() is None
+              for name in ('context.js','output-budget.js','static/js/main.4fc5bb07.js'):
+                  target=out/name
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  target.write_bytes(z.read('assets/demo/'+name))
+          for name in ('test-context.cjs','test-output-budget.cjs'):
+              shutil.copyfile(name,out/name)
+          PY
+          node --check /tmp/deephub-signed-web/static/js/main.4fc5bb07.js
+          timeout 60s node /tmp/deephub-signed-web/test-context.cjs
+          timeout 60s node /tmp/deephub-signed-web/test-output-budget.cjs
+          timeout 60s node test-provider.cjs --fixed-only /tmp/deephub-signed-web/static/js/main.4fc5bb07.js
   publish:
-    needs: verify
+    needs: [verify, regression]
     if: needs.verify.outputs.ready == 'true'
     runs-on: ubuntu-latest
     permissions:
