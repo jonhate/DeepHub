@@ -6,6 +6,9 @@ on:
       - 'ios/**'
       - '.github/workflows/ios-device.yml'
   workflow_dispatch:
+concurrency:
+  group: ios-device-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

@@ -13,6 +13,10 @@ struct WebContainer: UIViewRepresentable {
         c.websiteDataStore = .default()
         c.setURLSchemeHandler(context.coordinator.assets, forURLScheme: "deephub")
         c.userContentController.add(context.coordinator, name: "deephub")
+        if ProcessInfo.processInfo.arguments.contains("--deephub-smoke") {
+            let capture = "window.__dhSmokeErrors=[];window.addEventListener('error',e=>window.__dhSmokeErrors.push(String(e.message||'resource error')));window.addEventListener('unhandledrejection',e=>window.__dhSmokeErrors.push(String(e.reason||'rejection')));"
+            c.userContentController.addUserScript(WKUserScript(source:capture,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        }
         if let url = Bundle.main.url(forResource: "bridge", withExtension: "js"),
            let js = try? String(contentsOf: url, encoding: .utf8) {
             c.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -171,7 +175,73 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUI
         }
         decisionHandler(.cancel)
     }
+    private func presenter() -> UIViewController? {
+        var current = web?.window?.rootViewController
+        while let next = current?.presentedViewController { current = next }
+        return current
+    }
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        guard let vc = presenter() else { completionHandler(); return }
+        let alert = UIAlertController(title:nil,message:message,preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"确定",style:.default){_ in completionHandler()})
+        vc.present(alert,animated:true)
+    }
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        guard let vc = presenter() else { completionHandler(false); return }
+        let alert = UIAlertController(title:nil,message:message,preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"取消",style:.cancel){_ in completionHandler(false)})
+        alert.addAction(UIAlertAction(title:"确定",style:.default){_ in completionHandler(true)})
+        vc.present(alert,animated:true)
+    }
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        guard let vc = presenter() else { completionHandler(nil); return }
+        let alert = UIAlertController(title:nil,message:prompt,preferredStyle:.alert)
+        alert.addTextField { $0.text = defaultText }
+        alert.addAction(UIAlertAction(title:"取消",style:.cancel){_ in completionHandler(nil)})
+        alert.addAction(UIAlertAction(title:"确定",style:.default){_ in completionHandler(alert.textFields?.first?.text)})
+        vc.present(alert,animated:true)
+    }
+    private func smoke(_ view: WKWebView) {
+        let js = """
+        for(let i=0;i<60;i++){
+          if(document.querySelector('#root')?.innerText.trim() && window.DHContext && window.DHUpdate) break;
+          await new Promise(r=>setTimeout(r,250));
+        }
+        let storage=false, database=false, error='';
+        try { localStorage.setItem('__dh_smoke','yes'); storage=localStorage.getItem('__dh_smoke')==='yes';localStorage.removeItem('__dh_smoke'); }catch(e){error+=String(e)+'; ';}
+        try {
+          database=await new Promise((resolve,reject)=>{
+            const name='__dh_smoke_'+Date.now(),timer=setTimeout(()=>reject(new Error('IndexedDB timeout')),5000);
+            const request=indexedDB.open(name,1);
+            request.onupgradeneeded=()=>request.result.createObjectStore('probe');
+            request.onerror=()=>{clearTimeout(timer);reject(request.error)};
+            request.onsuccess=()=>{
+              const db=request.result, tx=db.transaction('probe','readwrite'),store=tx.objectStore('probe');
+              store.put('ok','key');const read=store.get('key');let ok=false;read.onsuccess=()=>ok=read.result==='ok';
+              tx.oncomplete=()=>{clearTimeout(timer);db.close();indexedDB.deleteDatabase(name);resolve(ok)};
+              tx.onerror=()=>{clearTimeout(timer);db.close();reject(tx.error)};
+            };
+          });
+        }catch(e){error+=String(e)+'; ';}
+        const root=document.querySelector('#root'),text=root?.innerText.trim()||'';
+        const bridge=['saveSettings','sendChat','abortChat','testConnection','openExternal','toast'].every(k=>typeof window.AndroidBridge?.[k]==='function');
+        const errors=window.__dhSmokeErrors||[];
+        return {pass:!!(text.length&&root.children.length&&storage&&database&&bridge&&window.DHContext&&window.DHUpdate&&!errors.length),rootText:text.slice(0,1000),storage,database,bridge,errors,error};
+        """
+        view.callAsyncJavaScript(js,arguments:[:],in:nil,in:.page) { result in
+            let report: [String:Any]
+            switch result {
+            case .success(let value): report = value as? [String:Any] ?? ["pass":false,"error":"Invalid smoke report"]
+            case .failure(let error): report = ["pass":false,"error":error.localizedDescription]
+            }
+            do {
+                let url=try FileManager.default.url(for:.documentDirectory,in:.userDomainMask,appropriateFor:nil,create:true).appendingPathComponent("ios-smoke.json")
+                try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
+            } catch { print("DeepHub smoke report write failed:",error.localizedDescription) }
+        }
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if ProcessInfo.processInfo.arguments.contains("--deephub-smoke") { smoke(webView) }
         webView.evaluateJavaScript("document.getElementById('root')?.innerText?.length ?? 0") { value, error in
             print("DeepHub WebView initial render:", value ?? 0, error?.localizedDescription ?? "")
         }
