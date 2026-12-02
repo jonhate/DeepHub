@@ -119,6 +119,7 @@ with sync_playwright() as p:
         assert z.testzip() is None
         assert all(b'TEST-ONLY' not in z.read(n) for n in z.namelist() if not n.endswith('/')), 'API key exported'
     assert page.evaluate("DHPWAStorage.list().then(x=>x.length===1)")
+    assert page.evaluate("DHPWAStorage.beforeImport().then(x=>x&&x.counts.sessions===1)"),'actual pre-import exporter'
     page.evaluate("DHPWAStorage.setFactory(async()=>{throw Error('injected snapshot failure')})")
     page.on('dialog',lambda d:d.dismiss())
     assert page.evaluate("DHPWAStorage.beforeImport().then(()=>false,()=>true)")
@@ -129,22 +130,39 @@ with sync_playwright() as p:
     restore.goto(url)
     restore.wait_for_function("window.DHPWAStorage && document.querySelector('#root')?.innerText.trim()")
     assert restore.evaluate("DHPWAStorage.appCounts().then(x=>x.sessions===0)")
-    count=restore.evaluate("""async b64=>{
-        const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
-        const file=new File([bytes],'deepseek_data-test.zip',{type:'application/zip'});
-        let runtime;
-        self.rspackChunkchat_demo.push([[99999991],{},r=>{runtime=r}]);
-        if(!runtime)throw Error('original bundle runtime unavailable');
-        const {checkArchiveFormat,importArchive}=await Promise.all([runtime.e(6061),runtime.e(925)]).then(()=>runtime(8444));
-        await checkArchiveFormat(file,()=>{});
-        await DHPWAStorage.beforeImport();
-        return await importArchive(file,()=>{});
-    }""",base64.b64encode(raw).decode())
+    data_tab(restore)
+    restore.locator('input[type=file][accept*=".zip"]').set_input_files({'name':'deepseek_data-test.zip','mimeType':'application/zip','buffer':raw})
+    click(restore,['Import','确认导入'])
+    restore.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1&&x.sessionSummaries===1)",timeout=60000)
     restored=app_db(restore)
-    assert len(restored)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(restored) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(restored),(count,restored)
+    assert len(restored)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(restored) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(restored),restored
     restore.reload()
     restore.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1)")
     assert app_db(restore)==restored
     print('PASS',engine.name,'original ZIP importer round trip, fresh storage, reload',flush=True)
     fresh.close();ctx.close();browser.close()
+    with tempfile.TemporaryDirectory() as profile:
+        first=engine.launch_persistent_context(profile,headless=True,viewport={'width':390,'height':844})
+        q=first.pages[0];q.goto(url)
+        q.wait_for_function("window.DHReliability && document.querySelector('#root')?.innerText.trim()")
+        settings(q);click(q,['自定义'])
+        for label,value in [('名称','PERSISTENCE-PROBE'),('Base URL','https://mock.deephub.invalid/v1'),('API Key','TEST-RESTART-ONLY'),('模型 ID','test-model')]:
+            q.get_by_label(label,exact=True).fill(value)
+        click(q,['保存并启用'])
+        assert q.evaluate("JSON.parse(localStorage.getItem('deephub:providers:v1')).providers.some(p=>p.name==='PERSISTENCE-PROBE'&&p.key==='TEST-RESTART-ONLY')")
+        q.evaluate("DHReliability.write('chat-demo:api-key','TEST-NATIVE-RESTART')")
+        data_tab(q)
+        q.locator('input[type=file][accept*=".zip"]').set_input_files({'name':'deepseek_data-test.zip','mimeType':'application/zip','buffer':raw})
+        click(q,['Import','确认导入'])
+        q.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1&&x.sessionSummaries===1)",timeout=60000)
+        before=app_db(q)
+        first.close()
+        again=engine.launch_persistent_context(profile,headless=True,viewport={'width':390,'height':844})
+        q=again.pages[0];q.goto(url)
+        q.wait_for_function("window.DHReliability && document.querySelector('#root')?.innerText.trim()")
+        assert app_db(q)==before
+        assert q.evaluate("localStorage.getItem('chat-demo:api-key')==='TEST-NATIVE-RESTART' && JSON.parse(localStorage.getItem('deephub:providers:v1')).providers.some(p=>p.name==='PERSISTENCE-PROBE'&&p.key==='TEST-RESTART-ONLY')")
+        assert q.evaluate("""()=>{const orig=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new DOMException('injected','QuotaExceededError')};try{try{DHReliability.write('chat-demo:api-key','TEST-FAILED');return false}catch{return localStorage.getItem('chat-demo:api-key')==='TEST-NATIVE-RESTART' && !!document.querySelector('[data-dh-storage-warning]')}}finally{Storage.prototype.setItem=orig}}""")
+        print('PASS',engine.name,'process restart retains actual history and provider; failed credential write is visible',flush=True)
+        again.close()
 server.shutdown()

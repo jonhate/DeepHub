@@ -25,12 +25,13 @@ jobs:
           python3 pwa/prepare.py
           node --check pwa/dist/adapter.js
           node --check pwa/dist/storage.js
+          node --check pwa/dist/reliability.js
           node --check pwa/dist/sw.js
           node --check pwa/dist/static/js/main.4fc5bb07.js
-          cp test-context.cjs test-output-budget.cjs pwa/dist/
-          node pwa/dist/test-context.cjs
+          cp test-context-packaged.cjs test-output-budget.cjs pwa/dist/
+          node pwa/dist/test-context-packaged.cjs
           node pwa/dist/test-output-budget.cjs
-          rm pwa/dist/test-context.cjs pwa/dist/test-output-budget.cjs
+          rm pwa/dist/test-context-packaged.cjs pwa/dist/test-output-budget.cjs
           python3 -m py_compile pwa/test-live.py pwa/release-cloudflare.py
       - name: Browser and WebKit regression
         run: |

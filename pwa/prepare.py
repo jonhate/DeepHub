@@ -22,7 +22,7 @@ with zipfile.ZipFile(apk) as archive:
         file=OUT.joinpath(*rel.parts)
         file.parent.mkdir(parents=True,exist_ok=True)
         file.write_bytes(archive.read(name))
-for name in ('adapter.js','install.js','storage.js'): shutil.copyfile(PWA/name,OUT/name)
+for name in ('adapter.js','install.js','storage.js','reliability.js'): shutil.copyfile(PWA/name,OUT/name)
 # Preserve the original dialogs, but remove Android-only automatic APK update checks.
 update=OUT/'update.js'
 original=update.read_text()
@@ -36,7 +36,7 @@ update.write_text(original+'''
 index=OUT/'index.html'
 html=index.read_text()
 assert html.count('</head>')==1 and html.count('<script defer src="static/js/main.4fc5bb07.js"></script>')==1
-html=html.replace('<script defer src="static/js/main.4fc5bb07.js"></script>','<script defer src="adapter.js"></script><script defer src="storage.js"></script><script defer src="static/js/main.4fc5bb07.js"></script><script defer src="install.js"></script>')
+html=html.replace('<script defer src="static/js/main.4fc5bb07.js"></script>','<script defer src="adapter.js"></script><script defer src="storage.js"></script><script defer src="reliability.js"></script><script defer src="static/js/main.4fc5bb07.js"></script><script defer src="install.js"></script>')
 html=html.replace('</head>','<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DeepHub"><meta name="apple-mobile-web-app-status-bar-style" content="default"></head>')
 index.write_text(html)
 # Integrate into the exact original data-management/export/import path.
@@ -48,10 +48,19 @@ def patch(old,new):
  s=s.replace(old,new,1)
 # Reuse the exact original exporter, including its locale argument.
 patch('description:r("historyExportDescription"),status:c,action:',
-      'description:(window.DHPWAStorage.setFactory(async()=>{const{createArchive:i}=await Promise.all([n.e(6061),n.e(5856)]).then(n.bind(n,8499));return i(r())}),(0,a.jsxs)("div",{children:[r("historyExportDescription"),(0,a.jsx)("button",{type:"button",style:{display:"block",marginTop:8,padding:"6px 10px",border:"1px solid currentColor",borderRadius:6},onClick:()=>window.DHPWAStorage.openPanel(),children:"数据安全与备份"})]})),status:c,action:')
+      'description:(window.DHPWAStorage.setFactory(async()=>{const{exportArchive:i}=await Promise.all([n.e(6061),n.e(5856)]).then(n.bind(n,8499));return i(window.DHReliability.exportSessions(eg.getState(),x.L6))}),(0,a.jsxs)("div",{children:[r("historyExportDescription"),(0,a.jsx)("button",{type:"button",style:{display:"block",marginTop:8,padding:"6px 10px",border:"1px solid currentColor",borderRadius:6},onClick:()=>window.DHPWAStorage.openPanel(),children:"数据安全与备份"})]})),status:c,action:')
 patch('path=await dhExportFile(e,t);','path=await (window.DHPWAStorage.captureExport(t).then(()=>dhExportFile(e,t)));')
 patch('await t(e,setProgress);setProgress({stage:"preparing"});return eU(()=>r(e,setProgress))',
       'await t(e,setProgress);await window.DHPWAStorage.beforeImport();setProgress({stage:"preparing"});return eU(()=>r(e,setProgress))')
+# Native credential writes must succeed before publishing the new in-memory state.
+patch('k=e=>{h(a,e),g.setState({apiKey:e})}', 'k=e=>{window.DHReliability.write(a,e),g.setState({apiKey:e})}')
+patch('p=e=>{try{return localStorage.getItem(e)}catch{return null}}', 'p=e=>{if(e===a)return window.DHReliability.read(a);try{return localStorage.getItem(e)}catch{return null}}')
+patch('JSON.parse(localStorage.getItem(dhProviderKey)||"null")','JSON.parse(window.DHReliability.read(dhProviderKey)||"null")')
+patch('}}catch{}return {providers:[dhDefaultProvider()],active:dhNativeID}}','}if(v){window.DHReliability.block(dhProviderKey);window.DHReliability.warn("供应商配置格式异常，原始数据未删除。请先检查本地存储。")}}catch{window.DHReliability.block(dhProviderKey);window.DHReliability.warn("供应商配置读取失败，原始数据未删除。")}return {providers:[dhDefaultProvider()],active:dhNativeID}}')
+patch('localStorage.setItem(dhProviderKey,JSON.stringify(next));dhProviders.setState(next)', 'window.DHReliability.write(dhProviderKey,JSON.stringify(next));dhProviders.setState(next)')
+# Validate summary index before reporting successful initial data loading.
+patch('let t=await x.jd();e===eM&&ey({ready:!0,sessions:ex(t)})','let t=await x.jd();await window.DHReliability.verifyIndex(t.length);e===eM&&ey({ready:!0,sessions:ex(t)})')
+patch('ey({initError:!0}),x.Ec("read local sessions")(t)','ey({initError:!0}),window.DHReliability.warn("本地会话读取失败。请勿重新导入或删除数据，先检查数据安全与备份。"),x.Ec("read local sessions")(t)')
 main.write_text(s)
 # Original app icon if available in web assets; otherwise deterministic neutral DH mark.
 def png(n):

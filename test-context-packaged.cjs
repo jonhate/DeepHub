@@ -1,0 +1,27 @@
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');if(!globalThis.crypto)globalThis.crypto=crypto.webcrypto;
+const m=new Map();global.localStorage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),key:i=>[...m.keys()][i],get length(){return m.size}};
+require('./summary-transport.js');require('./context.js');
+const D=global.DHContext;
+(async()=>{
+ assert.equal(typeof D.project,'function','expected mixed-history runtime');
+ D.configure({nativeBudget:12000,compatibleBudget:12000,consented:true});
+ const p={kind:'native',model:'deepseek-flash',base:'https://api.deepseek.com'},sig=new AbortController().signal;
+ const hist=[{role:'user',content:[{type:'image',source:{type:'base64',data:'NEVER_SEND_OPAQUE_IMAGE_PAYLOAD'},name:'fixture.png'}]},{role:'assistant',content:'attachment response'}];
+ for(let i=0;i<24;i++)hist.push({role:'user',content:'u'+i+'中'.repeat(220)},{role:'assistant',content:'a'+i+'文'.repeat(220)});
+ hist.push({role:'user',content:'LATEST-QUESTION'});
+ const t={model:p.model,system:'系统规则',messages:hist,tools:[]}, original=JSON.stringify(t),prompts=[];
+ const run=async(p,req)=>{prompts.push(req.messages[0].content);return '保留用户重要事实和决定'};
+ const short={...t,messages:[{role:'user',content:'hi'}]};
+ assert.equal(await D.prepare(p,short,'short',sig,run),short);
+ const out=await D.prepare(p,t,'mixed',sig,run,()=>{},async()=>true);
+ assert.ok(prompts.length>0);assert.equal(JSON.stringify(t),original);assert.equal(out.messages.at(-1),hist.at(-1));assert.ok(out.messages.length<hist.length);assert.match(out.system,/保留用户重要事实/);
+ assert.ok(prompts.some(v=>v.includes('附件引用')));assert.ok(prompts.every(v=>!v.includes('NEVER_SEND_OPAQUE_IMAGE_PAYLOAD')));
+ assert.ok(D.bytes(out.system)+out.messages.reduce((n,x)=>n+D.bytes(JSON.stringify(x))+16,0)<=12000);
+ const n=prompts.length;await D.prepare(p,t,'mixed',sig,run);assert.equal(prompts.length,n);
+ D.configure({consented:false});assert.equal(await D.prepare(p,t,'refused',sig,run,()=>{},async()=>false),t);
+ D.configure({consented:true});const c=new AbortController();c.abort();await assert.rejects(D.prepare(p,t,'abort',c.signal,run));
+ await assert.rejects(D.prepare(p,t,'error',sig,async()=>{throw DHSummary.err('HTTP 401')},()=>{},async()=>true,async()=>false));assert.equal(JSON.stringify(t),original);
+ D.forget('mixed');assert.ok(!m.has('deephub:compaction:v2:mixed'));
+ console.log('PASS packaged mixed history, attachment metadata only, budget, immutable history, cache reuse, consent, abort and failed summary');
+})().catch(e=>{console.error(e);process.exitCode=1});
