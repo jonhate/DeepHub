@@ -39,6 +39,16 @@ assert html.count('</head>')==1 and html.count('<script defer src="static/js/mai
 html=html.replace('<script defer src="static/js/main.4fc5bb07.js"></script>','<script defer src="adapter.js"></script><script defer src="storage.js"></script><script defer src="reliability.js"></script><script defer src="static/js/main.4fc5bb07.js"></script><script defer src="install.js"></script>')
 html=html.replace('</head>','<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DeepHub"><meta name="apple-mobile-web-app-status-bar-style" content="default"></head>')
 index.write_text(html)
+# Desktop-only layout: reuse the original responsive sidebar and chat components.
+# Touch devices and narrow windows retain the exact original CSS rules.
+css=OUT/'static/css/main.27198ffe.css'
+original_css=css.read_bytes()
+assert b'--message-list-max-width:840px' in original_css
+css.write_bytes(original_css+b"""
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  :root { --message-list-max-width: clamp(712px, 90vw, 1280px); }
+}
+""")
 # Integrate into the exact original data-management/export/import path.
 main=OUT/'static/js/main.4fc5bb07.js'
 s=main.read_text()

@@ -25,6 +25,26 @@ with sync_playwright() as p:
     page.wait_for_function("document.querySelector('#root')?.innerText.trim() && window.DHContext && window.DHUpdate && window.AndroidBridge",timeout=30000)
     print('ROOT',engine.name,page.locator('#root').inner_text()[:400])
     assert not errors,errors
+    # The desktop media query widens the existing layout; no mobile overrides.
+    def layout_width():
+        return page.evaluate("""() => {
+          const el=document.querySelector('.welcome-_1f155');
+          return el ? el.getBoundingClientRect().width : 0;
+        }""")
+    mobile_rule=page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--message-list-max-width').trim()")
+    assert mobile_rule=='712px',mobile_rule
+    widths=[]
+    for screen_width in (1024,1440,1920):
+        page.set_viewport_size({'width':screen_width,'height':900})
+        page.wait_for_function("matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)').matches")
+        page.wait_for_function("getComputedStyle(document.documentElement).getPropertyValue('--message-list-max-width').includes('1280px')")
+        page.wait_for_function("document.querySelector('.welcome-_1f155')?.getBoundingClientRect().width>0")
+        widths.append(layout_width())
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert widths[0]<widths[1] and widths[1]<=widths[2] and widths[2]>840,widths
+    page.set_viewport_size({'width':390,'height':844})
+    page.wait_for_function("getComputedStyle(document.documentElement).getPropertyValue('--message-list-max-width').trim()==='712px'")
+    print('PASS',engine.name,'desktop responsive widths and original mobile breakpoint',widths)
     assert page.evaluate("""async()=>{
       localStorage.setItem('__test','yes');const a=localStorage.getItem('__test')==='yes';localStorage.removeItem('__test');
       const b=await new Promise((res,rej)=>{const r=indexedDB.open('__pwa_test',1);r.onupgradeneeded=()=>r.result.createObjectStore('test');r.onerror=()=>rej(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction('test','readwrite'),s=t.objectStore('test');s.put('ok','k');const g=s.get('k');t.oncomplete=()=>{d.close();indexedDB.deleteDatabase('__pwa_test');res(g.result==='ok')};t.onerror=()=>rej(t.error);};});return a&&b;
