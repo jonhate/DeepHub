@@ -23,6 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 pwa/test-managed-gateway.py
+          python3 gateway/test_business_policy.py
           DH_GATEWAY_ORIGIN=https://gateway.example.test DH_GATEWAY_MODEL=deepseek-flash python3 pwa/prepare.py
           node --check pwa/dist/static/js/main.4fc5bb07.js
           grep -F 'https://gateway.example.test/v1' pwa/dist/static/js/main.4fc5bb07.js > /dev/null

@@ -1,0 +1,16 @@
+{
+  "currency": "CNY",
+  "upstream_cost_multiplier": "1.1",
+  "signup_credit_cny": "1.00",
+  "topup_face_value_multiplier": "1.0",
+  "customer_group": "default",
+  "signup_identity": "wechat",
+  "reward_once_per_verified_wechat_identity": true,
+  "public_launch_requires": [
+    "verified_wechat_identity",
+    "verified_model_rates_and_payment_conversion",
+    "verified_quota_deduction_and_exhaustion",
+    "verified_duplicate_login_no_second_reward",
+    "commercial_authorization"
+  ]
+}

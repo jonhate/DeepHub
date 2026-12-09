@@ -13,3 +13,6 @@ Prerequisites: Docker Compose v2, OpenSSL, a dedicated HTTPS hostname, existing 
 6. Android current release: Settings → Providers → Custom → name DeepHub 服务 → real gateway origin plus /v1 → customer's restricted token → actual model → test connection → save. Preserve original certificate and release process for future built-in preset.
 
 No public endpoint, upstream channel, real quota, TLS, or live payment has been verified. No paid launch until all gates pass. First pilot uses independent limited tokens and New API wallet/redeem UI, not custom payment or balance system. Update privacy notice: selected provider receives chat content for inference and may retain logs; minimize sensitive logging. New API is separately deployed under its own license; preserve upstream attribution.
+
+## Owner-approved business rules
+See [BUSINESS-POLICY.md](BUSINESS-POLICY.md) and business-policy.json. Pricing, promotional credit and WeChat registration remain gated until a live service and approved identity provider are configured.
