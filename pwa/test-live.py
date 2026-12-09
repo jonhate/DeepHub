@@ -1,16 +1,30 @@
 """Verify the actual deployed HTTPS candidate using synthetic data."""
-import hashlib, pathlib, sys, urllib.request, urllib.parse
+import hashlib, pathlib, sys, time, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
 base=sys.argv[1].rstrip('/')+'/'
 dist=pathlib.Path(sys.argv[2])
 assert base.startswith('https://')
-for name in ('index.html','sw.js','manifest.webmanifest','adapter.js','storage.js','static/js/main.4fc5bb07.js'):
-    req=urllib.request.Request(urllib.parse.urljoin(base,name),headers={'Cache-Control':'no-cache','User-Agent':'Mozilla/5.0 DeepHubReleaseCheck'})
-    with urllib.request.urlopen(req,timeout=30) as r:
-        assert r.status==200
-        assert hashlib.sha256(r.read()).digest()==hashlib.sha256((dist/name).read_bytes()).digest(),name
-        if name=='index.html':
-            assert r.geturl()==base,(r.geturl(),base)
+# Pages may acknowledge deployment before its canonical hostname converges.
+# Retry the complete exact-hash check on the real URL; never accept stale assets.
+def verify_assets():
+    for name in ('index.html','sw.js','manifest.webmanifest','adapter.js','storage.js','static/js/main.4fc5bb07.js'):
+        req=urllib.request.Request(urllib.parse.urljoin(base,name),headers={'Cache-Control':'no-cache','User-Agent':'Mozilla/5.0 DeepHubReleaseCheck'})
+        with urllib.request.urlopen(req,timeout=30) as r:
+            assert r.status==200
+            actual=hashlib.sha256(r.read()).hexdigest()
+            expected=hashlib.sha256((dist/name).read_bytes()).hexdigest()
+            assert actual==expected,(name,actual,expected)
+            if name=='index.html':
+                assert r.geturl()==base,(r.geturl(),base)
+for attempt in range(7):
+    try:
+        verify_assets()
+        break
+    except (AssertionError, OSError) as exc:
+        print('DEPLOYED ASSET CHECK',attempt+1,base,str(exc),flush=True)
+        if attempt==6:
+            raise
+        time.sleep(10)
 print('PASS deployed asset hashes',flush=True)
 with sync_playwright() as p:
     for engine in (p.chromium,p.webkit):
