@@ -1,4 +1,4 @@
-import functools,http.server,json,pathlib,threading,tempfile
+import functools,http.server,json,pathlib,threading,tempfile,time,re
 from playwright.sync_api import sync_playwright
 ROOT=pathlib.Path(__file__).resolve().parent/'dist'
 
@@ -108,6 +108,25 @@ def app_db(page):
         const rows=await new Promise((r,j)=>{const q=db.transaction('sessions').objectStore('sessions').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
         db.close();return rows;
     }""")
+# wait_for_function can accept a Promise object as truthy before its boolean
+# result settles. Poll resolved counts explicitly; never treat an unfinished
+# import as successful or reload while its progress dialog is still visible.
+def wait_counts(page, expected, timeout=30000):
+    deadline=time.monotonic()+timeout/1000
+    last=None
+    while time.monotonic()<deadline:
+        last=page.evaluate("DHPWAStorage.appCounts()")
+        if all(last.get(k)==v for k,v in expected.items()):
+            return last
+        page.wait_for_timeout(100)
+    raise AssertionError(f"Database counts did not settle: expected {expected}, actual {last}")
+def wait_import(page):
+    wait_counts(page,{'sessions':1,'sessionSummaries':1,'sessionsStaging':0,'filesStaging':0},timeout=60000)
+    page.get_by_text(re.compile(r'^(Importing chat history|正在导入聊天记录|正在导入对话历史)$',re.I)).wait_for(state='hidden',timeout=60000)
+    wait_counts(page,{'sessions':1,'sessionSummaries':1,'sessionsStaging':0,'filesStaging':0})
+    rows=app_db(page)
+    assert len(rows)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(rows) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(rows),rows
+    return rows
 # Inspect all stores within one readonly transaction, without modifying data.
 def import_diagnostics(page):
     return page.evaluate("""async()=>{
@@ -145,7 +164,7 @@ with sync_playwright() as p:
     editor.fill('DH-ROUNDTRIP-QUESTION')
     click(page,['Send','发送'])
     page.get_by_text('DH-ROUNDTRIP-ANSWER',exact=True).first.wait_for(timeout=30000)
-    page.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1)",timeout=30000)
+    wait_counts(page,{'sessions':1,'sessionSummaries':1})
     original=app_db(page)
     assert len(original)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(original) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(original),original
     print('PASS',engine.name,'actual provider settings UI, chat UI and persisted conversation',flush=True)
@@ -181,15 +200,13 @@ with sync_playwright() as p:
     print('IMPORT DIAGNOSTIC before',engine.name,import_diagnostics(restore),flush=True)
     click(restore,['Import','确认导入'])
     try:
-        restore.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1&&x.sessionSummaries===1)",timeout=60000)
-        restored=app_db(restore)
-        assert len(restored)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(restored) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(restored),restored
+        restored=wait_import(restore)
     finally:
         print('IMPORT DIAGNOSTIC after',engine.name,import_diagnostics(restore),flush=True)
         print('IMPORT DIAGNOSTIC UI',restore.locator('body').inner_text()[:2000],flush=True)
         print('IMPORT DIAGNOSTIC errors',import_errors,flush=True)
     restore.reload()
-    restore.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1)")
+    wait_counts(restore,{'sessions':1,'sessionSummaries':1})
     assert app_db(restore)==restored
     print('PASS',engine.name,'original ZIP importer round trip, fresh storage, reload',flush=True)
     fresh.close();ctx.close();browser.close()
@@ -206,8 +223,7 @@ with sync_playwright() as p:
         data_tab(q)
         q.locator('input[type=file][accept*=".zip"]').set_input_files({'name':'deepseek_data-test.zip','mimeType':'application/zip','buffer':raw})
         click(q,['Import','确认导入'])
-        q.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1&&x.sessionSummaries===1)",timeout=60000)
-        before=app_db(q)
+        before=wait_import(q)
         first.close()
         again=engine.launch_persistent_context(profile,headless=True,viewport={'width':390,'height':844})
         q=again.pages[0];q.goto(url)
