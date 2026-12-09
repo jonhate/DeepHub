@@ -50,7 +50,8 @@ async function persist(row){
  try{
   const t=db.transaction('archives','readwrite'),p=done(t),s=t.objectStore('archives');
   let failure=null;
-  const track=r=>{r.onerror=()=>{failure=r.error;};return r;};
+  // Abort notifications from queued deletes must not overwrite the root error.
+  const track=r=>{r.onerror=()=>{if(!failure)failure=r.error;};return r;};
   // Capture synchronous as well as asynchronous write failures; an aborted
   // transaction must roll back both insertion and pruning.
   const get=track(s.getAll());
