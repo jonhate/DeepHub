@@ -71,6 +71,8 @@ patch('localStorage.setItem(dhProviderKey,JSON.stringify(next));dhProviders.setS
 # Validate summary index before reporting successful initial data loading.
 patch('let t=await x.jd();e===eM&&ey({ready:!0,sessions:ex(t)})','let t=await x.jd();await window.DHReliability.verifyIndex(t.length);e===eM&&ey({ready:!0,sessions:ex(t)})')
 patch('ey({initError:!0}),x.Ec("read local sessions")(t)','ey({initError:!0}),window.DHReliability.warn("本地会话读取失败。请勿重新导入或删除数据，先检查数据安全与备份。"),x.Ec("read local sessions")(t)')
+from managed_gateway import apply_preset
+s=apply_preset(s,os.environ.get('DH_GATEWAY_ORIGIN',''),os.environ.get('DH_GATEWAY_MODEL','deepseek-flash'))
 main.write_text(s)
 # Original app icon if available in web assets; otherwise deterministic neutral DH mark.
 def png(n):
