@@ -201,8 +201,12 @@ with sync_playwright() as p:
     assert len(snapshots)==1,(snapshots,export_errors)
     verified=page.evaluate("DHPWAStorage.verified("+json.dumps(snapshots[0]['id'])+").then(x=>({bytes:x.bytes,size:x.blob.size,sha256:x.sha256}))")
     assert verified=={'bytes':len(raw),'size':len(raw),'sha256':hashlib.sha256(raw).hexdigest()},verified
-    # Download the actual verified local snapshot through the original panel.
-    page.get_by_text('数据安全与备份',exact=True).click()
+    # Export may leave the settings view. Re-enter through the actual UI;
+    # never bypass the backup button or the archive hash assertions.
+    print('POST-EXPORT UI',engine.name,page.url,page.locator('body').inner_text()[:2000],flush=True)
+    if not page.get_by_role('button',name='数据安全与备份',exact=True).is_visible():
+        data_tab(page)
+    page.get_by_role('button',name='数据安全与备份',exact=True).click()
     with page.expect_download(timeout=30000) as local_info:
         page.get_by_role('button',name='校验并下载 ZIP',exact=True).first.click()
     assert pathlib.Path(local_info.value.path()).read_bytes()==raw,'snapshot download differs from original ZIP'
