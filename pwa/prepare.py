@@ -66,7 +66,7 @@ patch('await t(e,setProgress);setProgress({stage:"preparing"});return eU(()=>r(e
 patch('k=e=>{h(a,e),g.setState({apiKey:e})}', 'k=e=>{window.DHReliability.write(a,e),g.setState({apiKey:e})}')
 patch('p=e=>{try{return localStorage.getItem(e)}catch{return null}}', 'p=e=>{if(e===a)return window.DHReliability.read(a);try{return localStorage.getItem(e)}catch{return null}}')
 patch('JSON.parse(localStorage.getItem(dhProviderKey)||"null")','JSON.parse(window.DHReliability.read(dhProviderKey)||"null")')
-patch('}}catch{}return {providers:[dhDefaultProvider()],active:dhNativeID}}','}if(v){window.DHReliability.block(dhProviderKey);window.DHReliability.warn("供应商配置格式异常，原始数据未删除。请先检查本地存储。")}}catch{window.DHReliability.block(dhProviderKey);window.DHReliability.warn("供应商配置读取失败，原始数据未删除。")}return {providers:[dhDefaultProvider()],active:dhNativeID}}')
+patch('}}catch{}return {providers:[dhDefaultProvider()],active:dhNativeID}}','};if(v){window.DHReliability.block(dhProviderKey);window.DHReliability.warn("供应商配置格式异常，原始数据未删除。请先检查本地存储。")}}catch{window.DHReliability.block(dhProviderKey);window.DHReliability.warn("供应商配置读取失败，原始数据未删除。")}return {providers:[dhDefaultProvider()],active:dhNativeID}}')
 patch('localStorage.setItem(dhProviderKey,JSON.stringify(next));dhProviders.setState(next)', 'window.DHReliability.write(dhProviderKey,JSON.stringify(next));dhProviders.setState(next)')
 # Validate summary index before reporting successful initial data loading.
 patch('let t=await x.jd();e===eM&&ey({ready:!0,sessions:ex(t)})','let t=await x.jd();await window.DHReliability.verifyIndex(t.length);e===eM&&ey({ready:!0,sessions:ex(t)})')
