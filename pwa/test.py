@@ -108,6 +108,25 @@ def app_db(page):
         const rows=await new Promise((r,j)=>{const q=db.transaction('sessions').objectStore('sessions').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
         db.close();return rows;
     }""")
+# Inspect all stores within one readonly transaction, without modifying data.
+def import_diagnostics(page):
+    return page.evaluate("""async()=>{
+        const db=await new Promise((r,j)=>{const q=indexedDB.open('chat-demo',11);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+        try {
+          const names=Array.from(db.objectStoreNames);
+          const t=db.transaction(names,'readonly');
+          const complete=new Promise((r,j)=>{t.oncomplete=r;t.onabort=()=>j(t.error);t.onerror=()=>{}});
+          const req=q=>new Promise((r,j)=>{q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+          const rows=await Promise.all(names.map(async name=>{
+            const s=t.objectStore(name);
+            const [count,keys,records]=await Promise.all([req(s.count()),req(s.getAllKeys()),req(s.getAll())]);
+            const serialized=JSON.stringify(records);
+            return [name,{count,keys,rows:records.length,question:serialized.includes('DH-ROUNDTRIP-QUESTION'),answer:serialized.includes('DH-ROUNDTRIP-ANSWER')}];
+          }));
+          await complete;
+          return Object.fromEntries(rows);
+        } finally {db.close();}
+    }""")
 with sync_playwright() as p:
  for engine in [p.chromium,p.webkit]:
     browser=engine.launch()
@@ -138,6 +157,10 @@ with sync_playwright() as p:
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         assert z.testzip() is None
         assert all(b'TEST-ONLY' not in z.read(n) for n in z.namelist() if not n.endswith('/')), 'API key exported'
+        entries=[z.read(n) for n in z.namelist() if not n.endswith('/')]
+        markers={m.decode():any(m in entry for entry in entries) for m in (b'DH-ROUNDTRIP-QUESTION',b'DH-ROUNDTRIP-ANSWER')}
+        print('IMPORT DIAGNOSTIC ZIP',engine.name,z.namelist(),markers,flush=True)
+        assert all(markers.values()),'ZIP missing original conversation text'
     assert page.evaluate("DHPWAStorage.list().then(x=>x.length===1)")
     assert page.evaluate("DHPWAStorage.beforeImport().then(x=>x&&x.counts.sessions===1)"),'actual pre-import exporter'
     page.evaluate("DHPWAStorage.setFactory(async()=>{throw Error('injected snapshot failure')})")
@@ -147,15 +170,24 @@ with sync_playwright() as p:
     print('PASS',engine.name,'real ZIP export, no API key, snapshot and fail-closed pre-import',flush=True)
     fresh=browser.new_context(viewport={'width':390,'height':844})
     restore=fresh.new_page()
+    import_errors=[]
+    restore.on('pageerror',lambda e:import_errors.append(str(e)))
+    restore.on('console',lambda m:import_errors.append(m.text) if m.type in ('error','warning') else None)
     restore.goto(url)
     restore.wait_for_function("window.DHPWAStorage && document.querySelector('#root')?.innerText.trim()")
     assert restore.evaluate("DHPWAStorage.appCounts().then(x=>x.sessions===0)")
     data_tab(restore)
     restore.locator('input[type=file][accept*=".zip"]').set_input_files({'name':'deepseek_data-test.zip','mimeType':'application/zip','buffer':raw})
+    print('IMPORT DIAGNOSTIC before',engine.name,import_diagnostics(restore),flush=True)
     click(restore,['Import','确认导入'])
-    restore.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1&&x.sessionSummaries===1)",timeout=60000)
-    restored=app_db(restore)
-    assert len(restored)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(restored) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(restored),restored
+    try:
+        restore.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1&&x.sessionSummaries===1)",timeout=60000)
+        restored=app_db(restore)
+        assert len(restored)==1 and 'DH-ROUNDTRIP-QUESTION' in json.dumps(restored) and 'DH-ROUNDTRIP-ANSWER' in json.dumps(restored),restored
+    finally:
+        print('IMPORT DIAGNOSTIC after',engine.name,import_diagnostics(restore),flush=True)
+        print('IMPORT DIAGNOSTIC UI',restore.locator('body').inner_text()[:2000],flush=True)
+        print('IMPORT DIAGNOSTIC errors',import_errors,flush=True)
     restore.reload()
     restore.wait_for_function("DHPWAStorage.appCounts().then(x=>x.sessions===1)")
     assert app_db(restore)==restored
