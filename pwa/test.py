@@ -151,6 +151,12 @@ with sync_playwright() as p:
     browser=engine.launch()
     ctx=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True,service_workers='block')
     page=ctx.new_page()
+    export_errors=[]
+    page.on('console',lambda m:export_errors.append(m.text) if m.type in ('error','warning') else None)
+    def capture_dialog(d):
+        export_errors.append('dialog: '+d.message)
+        d.dismiss()
+    page.on('dialog',capture_dialog)
     page.route('https://mock.deephub.invalid/**',provider)
     page.goto(url)
     page.wait_for_function("window.DHPWAStorage && document.querySelector('#root')?.innerText.trim()")
@@ -180,10 +186,22 @@ with sync_playwright() as p:
         markers={m.decode():any(m in entry for entry in entries) for m in (b'DH-ROUNDTRIP-QUESTION',b'DH-ROUNDTRIP-ANSWER')}
         print('IMPORT DIAGNOSTIC ZIP',engine.name,z.namelist(),markers,flush=True)
         assert all(markers.values()),'ZIP missing original conversation text'
-    assert page.evaluate("DHPWAStorage.list().then(x=>x.length===1)")
+    snapshots=page.evaluate("DHPWAStorage.list().then(rows=>rows.map(({blob,...meta})=>({...meta,blobType:typeof blob,blobSize:blob?.size})))")
+    print('SNAPSHOT DIAGNOSTIC',engine.name,snapshots,export_errors,flush=True)
+    if len(snapshots)!=1:
+        probe=page.evaluate("""async data=>{
+          try{
+            const blob=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/zip'});
+            const result=await DHPWAStorage.save(blob,'diagnostic');
+            const verified=await DHPWAStorage.verified(result.id);
+            return {ok:true,bytes:verified.bytes,sha256:verified.sha256};
+          }catch(e){return {ok:false,name:e.name,message:e.message,stack:e.stack}}
+        }""",base64.b64encode(raw).decode())
+        print('SNAPSHOT DIAGNOSTIC direct save',engine.name,probe,flush=True)
+    assert len(snapshots)==1,(snapshots,export_errors)
+    assert page.evaluate("DHPWAStorage.verified("+json.dumps(snapshots[0]['id'])+").then(x=>x.bytes===x.blob.size)")
     assert page.evaluate("DHPWAStorage.beforeImport().then(x=>x&&x.counts.sessions===1)"),'actual pre-import exporter'
     page.evaluate("DHPWAStorage.setFactory(async()=>{throw Error('injected snapshot failure')})")
-    page.on('dialog',lambda d:d.dismiss())
     assert page.evaluate("DHPWAStorage.beforeImport().then(()=>false,()=>true)")
     assert app_db(page)==original
     print('PASS',engine.name,'real ZIP export, no API key, snapshot and fail-closed pre-import',flush=True)
