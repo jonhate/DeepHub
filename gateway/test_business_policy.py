@@ -4,7 +4,7 @@ class PolicyTest(unittest.TestCase):
     def test_default_example(self):
         s=settings(500000,"7.3")
         self.assertEqual(s["QuotaForNewUser"],68493)
-        self.assertEqual(s["GroupRatio"],{"default":1.1})
+        self.assertEqual(s["GroupRatio"],{"default":1.3})
         self.assertFalse(s["PasswordRegisterEnabled"])
         self.assertFalse(s["RegisterEnabled"])
         self.assertFalse(s["WeChatAuthEnabled"])
