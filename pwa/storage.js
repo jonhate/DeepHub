@@ -28,34 +28,67 @@ async function hash(blob){
  const h=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
  return Array.from(new Uint8Array(h),x=>x.toString(16).padStart(2,'0')).join('');
 }
-async function list(){
+// Keep the public Blob interface and legacy records; only the failed WebKit
+// write uses a tagged ArrayBuffer in the same database and ZIP format.
+function archiveBlob(row){
+ if(row.encoding==='arraybuffer-v1'){
+  if(!(row.payload instanceof ArrayBuffer))return null;
+  return new Blob([row.payload],{type:'application/zip'});
+ }
+ return row.blob instanceof Blob?row.blob:null;
+}
+async function rawRows(){
  const db=await backupDB();
  try{const t=db.transaction('archives','readonly'),p=done(t),rows=await req(t.objectStore('archives').getAll());await p;return rows.sort((a,b)=>b.created-a.created);}
  finally{db.close();}
+}
+async function list(){
+ return (await rawRows()).map(row=>{const {payload,...meta}=row;return {...meta,blob:archiveBlob(row)};});
+}
+async function persist(row){
+ const db=await backupDB();
+ try{
+  const t=db.transaction('archives','readwrite'),p=done(t),s=t.objectStore('archives');
+  let failure=null;
+  const track=r=>{r.onerror=()=>{failure=r.error;};return r;};
+  // Capture synchronous as well as asynchronous write failures; an aborted
+  // transaction must roll back both insertion and pruning.
+  const get=track(s.getAll());
+  get.onsuccess=()=>{
+   try{
+    const old=get.result.sort((a,b)=>b.created-a.created);
+    for(const x of old.slice(1))track(s.delete(x.id));
+    track(s.put(row));
+   }catch(e){failure=e;t.abort();}
+  };
+  try{await p;}catch(e){throw failure||e;}
+ }finally{db.close();}
 }
 async function save(blob,reason='manual'){
  if(!(blob instanceof Blob)||!blob.size)throw Error('备份文件为空');
  const counts=await appCounts();
  if(!counts.sessions)throw Error('没有会话可创建快照');
- const sha256=await hash(blob),row={id:crypto.randomUUID(),created:Date.now(),reason,counts,sha256,bytes:blob.size,blob};
- const db=await backupDB();
- try{
-  const t=db.transaction('archives','readwrite'),p=done(t),s=t.objectStore('archives');
-  const r=s.getAllKeys();
-  r.onsuccess=()=>{
-    // Prune only inside the same transaction. If put/quota fails, prior snapshots remain.
-    const get=s.getAll();
-    get.onsuccess=()=>{const old=get.result.sort((a,b)=>b.created-a.created);for(const x of old.slice(1))s.delete(x.id);s.put(row);};
-  };
-  await p;
-  return {id:row.id,sha256,bytes:row.bytes,counts};
- }finally{db.close();}
+ const sha256=await hash(blob),row={id:crypto.randomUUID(),created:Date.now(),reason,counts,sha256,bytes:blob.size};
+ try{await persist({...row,blob});}
+ catch(e){
+  // Do not retry quota, permissions, or unrelated transaction errors.
+  if(!/Error preparing Blob\/File data to be stored in object store/i.test(e?.message||''))throw e;
+  const payload=await blob.arrayBuffer();
+  if(payload.byteLength!==row.bytes)throw Error('备份文件长度异常');
+  await persist({...row,encoding:'arraybuffer-v1',payload});
+ }
+ return {id:row.id,sha256,bytes:row.bytes,counts};
 }
 async function verified(id){
- const row=(await list()).find(x=>x.id===id);
+ const db=await backupDB();
+ let row;
+ try{const t=db.transaction('archives','readonly'),p=done(t);row=await req(t.objectStore('archives').get(id));await p;}
+ finally{db.close();}
  if(!row)throw Error('快照不存在');
- if(!(row.blob instanceof Blob)||row.blob.size!==row.bytes||await hash(row.blob)!==row.sha256)throw Error('快照完整性校验失败，拒绝恢复');
- return row;
+ const blob=archiveBlob(row);
+ if(!blob||blob.size!==row.bytes||await hash(blob)!==row.sha256)throw Error('快照完整性校验失败，拒绝恢复');
+ const {payload,...meta}=row;
+ return {...meta,blob};
 }
 function download(blob,name){
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -64,8 +97,8 @@ function filename(row){return 'DeepHub-backup-'+new Date(row.created).toISOStrin
 function text(n){return n==null?'未知':(n/(1024*1024)).toFixed(1)+' MiB';}
 let factory=null,busy=false;
 async function status(){
- const [counts,estimate,persistent,rows]=await Promise.all([appCounts(),navigator.storage?.estimate?.().catch(()=>null)??null,navigator.storage?.persisted?.().catch(()=>false)??false,list()]);
- return {counts,estimate,persistent,snapshots:rows.map(({blob,...r})=>r),standalone:!!(navigator.standalone||matchMedia('(display-mode: standalone)').matches)};
+ const [counts,estimate,persistent,rows]=await Promise.all([appCounts(),navigator.storage?.estimate?.().catch(()=>null)??null,navigator.storage?.persisted?.().catch(()=>false)??false,rawRows()]);
+ return {counts,estimate,persistent,snapshots:rows.map(({blob,payload,...r})=>r),standalone:!!(navigator.standalone||matchMedia('(display-mode: standalone)').matches)};
 }
 async function beforeImport(){
  const counts=await appCounts();

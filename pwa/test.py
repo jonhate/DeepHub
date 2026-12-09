@@ -74,7 +74,7 @@ server.shutdown()
 
 # E2E acceptance of original UI and original ZIP exporter/importer.
 # All model traffic is mocked; no real API key or customer data.
-import base64, zipfile, io
+import base64, zipfile, io, hashlib
 mount=tempfile.TemporaryDirectory()
 (pathlib.Path(mount.name)/'DeepHub').symlink_to(ROOT,target_is_directory=True)
 server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=mount.name))
@@ -199,7 +199,14 @@ with sync_playwright() as p:
         }""",base64.b64encode(raw).decode())
         print('SNAPSHOT DIAGNOSTIC direct save',engine.name,probe,flush=True)
     assert len(snapshots)==1,(snapshots,export_errors)
-    assert page.evaluate("DHPWAStorage.verified("+json.dumps(snapshots[0]['id'])+").then(x=>x.bytes===x.blob.size)")
+    verified=page.evaluate("DHPWAStorage.verified("+json.dumps(snapshots[0]['id'])+").then(x=>({bytes:x.bytes,size:x.blob.size,sha256:x.sha256}))")
+    assert verified=={'bytes':len(raw),'size':len(raw),'sha256':hashlib.sha256(raw).hexdigest()},verified
+    # Download the actual verified local snapshot through the original panel.
+    page.get_by_text('数据安全与备份',exact=True).click()
+    with page.expect_download(timeout=30000) as local_info:
+        page.get_by_role('button',name='校验并下载 ZIP',exact=True).first.click()
+    assert pathlib.Path(local_info.value.path()).read_bytes()==raw,'snapshot download differs from original ZIP'
+    page.locator('#dh-storage-panel').get_by_role('button',name='关闭',exact=True).click()
     assert page.evaluate("DHPWAStorage.beforeImport().then(x=>x&&x.counts.sessions===1)"),'actual pre-import exporter'
     page.evaluate("DHPWAStorage.setFactory(async()=>{throw Error('injected snapshot failure')})")
     assert page.evaluate("DHPWAStorage.beforeImport().then(()=>false,()=>true)")
