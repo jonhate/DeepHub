@@ -2,6 +2,8 @@ name: DeepHub PWA build and browser checks
 on:
   push:
     branches: [pwa-v1.2.3]
+  pull_request:
+    branches: [pwa-v1.2.3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +19,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test managed gateway against actual APK and configured build
+        run: |
+          set -euo pipefail
+          python3 pwa/test-managed-gateway.py
+          python3 gateway/test_business_policy.py
+          DH_GATEWAY_ORIGIN=https://gateway.example.test DH_GATEWAY_MODEL=deepseek-flash python3 pwa/prepare.py
+          node --check pwa/dist/static/js/main.4fc5bb07.js
+          grep -F 'https://gateway.example.test/v1' pwa/dist/static/js/main.4fc5bb07.js > /dev/null
       - name: Build and test packaged web runtime
+        env:
+          DH_GATEWAY_ORIGIN: ${{ vars.DH_GATEWAY_ORIGIN }}
+          DH_GATEWAY_MODEL: ${{ vars.DH_GATEWAY_MODEL || 'deepseek-flash' }}
         run: |
           set -euo pipefail
           if CF_PAGES=1 python3 pwa/prepare.py > /tmp/cf-gate.log 2>&1; then exit 1; fi
