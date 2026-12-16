@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#1A1A1A">
+<title>DeepSeek · MOCK</title>
+
+<!-- highlight.js 主题（vendor 缺失时静默失效，不影响功能） -->
+<link id="hljs-dark" rel="stylesheet" href="../app/src/main/assets/www/vendor/hljs-dark.css" disabled>
+<link id="hljs-light" rel="stylesheet" href="../app/src/main/assets/www/vendor/hljs-light.css" disabled>
+<link rel="stylesheet" href="../app/src/main/assets/www/styles.css">
+
+<script>
+/* ------------------------------------------------------------------
+ * 原生事件入口：必须在任何 app 脚本之前定义（BRIDGE.md §2）
+ * Kotlin 调用 window.__nativeEvent(jsonString) 派发事件。
+ * DS.bridge 尚未就绪时先入队，就绪后由 bridge.js 抽干队列。
+ * ------------------------------------------------------------------ */
+window.__DS_EVENT_QUEUE__ = [];
+window.__DS_READY__ = false;
+window.__nativeEvent = function (payload) {
+  var evt = null;
+  try {
+    evt = typeof payload === 'string' ? JSON.parse(payload) : payload;
+  } catch (e) { return; }
+  if (!evt || typeof evt !== 'object' || !evt.type) { return; }
+  try {
+    if (window.DS && DS.bridge && typeof DS.bridge.dispatch === 'function') {
+      DS.bridge.dispatch(evt);
+    } else {
+      window.__DS_EVENT_QUEUE__.push(evt);
+    }
+  } catch (e) {
+    if (window.console) console.error('[nativeEvent]', e);
+  }
+};
+
+/* 兜底：脚本若整体失败，别留一片纯白 */
+setTimeout(function () {
+  if (!window.__DS_READY__) {
+    var b = document.getElementById('boot');
+    if (b) { b.classList.add('boot--fail'); b.textContent = '界面未能完成加载，请退出后重新打开 App（或检查 www/ 资源是否完整）'; }
+  }
+}, 6000);
+</script>
+</head>
+
+<body>
+
+<div class="app" id="app" data-testid="app">
+
+  <!-- ============================ 顶栏 ============================ -->
+  <header class="topbar" id="topbar">
+    <button class="icon-btn" id="btnDrawer" data-testid="btn-drawer" aria-label="会话列表" title="会话列表">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+
+    <div class="topbar-mid">
+      <button class="conv-title" id="convTitle" data-testid="conv-title" title="点击重命名">
+        <span id="convTitleText">新对话</span>
+      </button>
+      <div class="conv-sub" id="convSub">deepseek-chat</div>
+    </div>
+
+    <div class="topbar-right">
+      <button class="icon-btn" id="btnNew" data-testid="btn-new" aria-label="新对话" title="新对话">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button class="icon-btn" id="btnSettings" data-testid="btn-settings" aria-label="设置" title="设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16"/>
+          <circle cx="9" cy="7" r="2.1"/><circle cx="15.5" cy="12" r="2.1"/><circle cx="8" cy="17" r="2.1"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ============================ 消息流 ============================ -->
+  <main class="stream" id="stream" data-testid="stream">
+    <div class="welcome" id="welcome" data-testid="welcome">
+      <div class="welcome-mark" aria-hidden="true">DS</div>
+      <h1 class="welcome-title">你好，我是 <span>DeepSeek</span></h1>
+      <p class="welcome-sub">今天想聊点什么？</p>
+      <div class="cards" id="welcomeCards">
+        <button class="card" data-testid="suggest-card" data-fill="解释一下量子纠缠，用高中生能听懂的语言，尽量少用公式。">
+          <span class="card-ico" aria-hidden="true">✦</span>
+          <span class="card-title">解释量子纠缠</span>
+          <span class="card-desc">用大白话讲清这个反直觉的概念</span>
+        </button>
+        <button class="card" data-testid="suggest-card" data-fill="帮我写个 Python 爬虫，抓取一个新闻网站的标题和链接，要求带上重试和限速。">
+          <span class="card-ico" aria-hidden="true">⌘</span>
+          <span class="card-title">帮我写个 Python 爬虫</span>
+          <span class="card-desc">带重试、限速与异常处理的完整示例</span>
+        </button>
+        <button class="card" data-testid="suggest-card" data-fill="帮我润色下面这段话，让它更简洁有力，保持原意：">
+          <span class="card-ico" aria-hidden="true">✎</span>
+          <span class="card-title">润色这段话</span>
+          <span class="card-desc">把啰嗦的表达改得干净利落</span>
+        </button>
+        <button class="card" data-testid="suggest-card" data-fill="我这条 SQL 查询很慢，帮我看看怎么优化，并说明索引该怎么加：">
+          <span class="card-ico" aria-hidden="true">◫</span>
+          <span class="card-title">SQL 优化建议</span>
+          <span class="card-desc">定位慢查询瓶颈并给出改写方案</span>
+        </button>
+      </div>
+    </div>
+    <div class="msgs" id="msgs" data-testid="msgs"></div>
+  </main>
+
+  <!-- ============================ 输入区 ============================ -->
+  <div class="composer" id="composer" data-testid="composer">
+    <div class="composer-inner">
+      <div class="composer-box" id="composerBox">
+        <textarea id="input" data-testid="input" class="input" rows="1"
+                  placeholder="给 DeepSeek 发送消息" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <div class="composer-row">
+          <button class="pill" id="btnModel" data-testid="btn-model" aria-haspopup="true" aria-expanded="false">
+            <span id="modelLabel">deepseek-chat</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="composer-spacer"></div>
+          <span class="char-count" id="charCount" data-testid="char-count" hidden></span>
+          <button class="send-btn" id="btnSend" data-testid="btn-send" aria-label="发送" disabled>
+            <svg class="ico-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            <svg class="ico-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="composer-note">内容由 AI 生成，请仔细甄别</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 会话抽屉 ============================ -->
+<div class="drawer-mask" id="drawerMask" data-testid="drawer-mask" hidden></div>
+<aside class="drawer" id="drawer" data-testid="drawer" aria-label="会话列表">
+  <div class="drawer-head">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">DS</span>
+      <span class="brand-name">DeepSeek</span>
+    </div>
+    <button class="icon-btn drawer-close" id="btnDrawerClose" aria-label="关闭会话列表">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <button class="new-chat" id="btnNewChatDrawer" data-testid="btn-new-chat">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    <span>新对话</span>
+  </button>
+  <div class="drawer-list" id="drawerList" data-testid="drawer-list"></div>
+  <div class="drawer-foot">
+    <button class="drawer-foot-btn" id="btnWebMode" data-testid="btn-web-mode">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 3 2.6 15 0 18M12 3c-2.6 3-2.6 15 0 18"/></svg>
+      <span>官方网页版</span>
+    </button>
+    <button class="drawer-foot-btn" id="btnSettingsDrawer" data-testid="btn-settings-drawer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.1"/><circle cx="15.5" cy="12" r="2.1"/><circle cx="8" cy="17" r="2.1"/></svg>
+      <span>设置</span>
+    </button>
+  </div>
+</aside>
+
+<!-- ============================ 模型菜单 ============================ -->
+<div class="popover" id="modelMenu" data-testid="model-menu" hidden>
+  <button class="pop-item" data-model="deepseek-chat">
+    <span class="pop-main">deepseek-chat</span>
+    <span class="pop-sub">快速响应 · 日常对话</span>
+  </button>
+  <button class="pop-item" data-model="deepseek-reasoner">
+    <span class="pop-main">deepseek-reasoner</span>
+    <span class="pop-sub">深度思考 · 推理与代码</span>
+  </button>
+</div>
+
+<!-- ============================ 设置面板 ============================ -->
+<div class="sheet-mask" id="sheetMask" hidden></div>
+<section class="sheet" id="settingsSheet" data-testid="settings-sheet" aria-label="设置" hidden>
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <h2>设置</h2>
+    <button class="icon-btn" id="btnSettingsClose" aria-label="关闭设置">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+
+  <div class="sheet-body" id="settingsBody">
+
+    <div class="sec">
+      <div class="sec-title">连接</div>
+
+      <div class="field">
+        <span class="field-label">API Key</span>
+        <div class="input-wrap">
+          <input id="setApiKey" type="password" data-testid="set-api-key" placeholder="sk-..." autocomplete="off" spellcheck="false">
+          <button class="eye" id="btnEye" data-testid="btn-eye" aria-label="显示密钥">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <span class="field-hint" id="keyHint">尚未设置 API Key</span>
+      </div>
+
+      <div class="row-actions">
+        <button class="btn primary" id="btnTestConn" data-testid="btn-test-conn">保存并测试</button>
+        <span class="conn-status" id="connStatus" data-testid="conn-status"></span>
+      </div>
+      <div class="models" id="modelsBox" data-testid="models-box" hidden></div>
+
+      <div class="field">
+        <span class="field-label">Base URL</span>
+        <input id="setBaseUrl" class="input-line" data-testid="set-base-url" placeholder="https://api.deepseek.com" spellcheck="false">
+      </div>
+
+      <div class="field">
+        <span class="field-label">默认模型</span>
+        <select id="setModel" class="input-line" data-testid="set-model">
+          <option value="deepseek-chat">deepseek-chat（快速）</option>
+          <option value="deepseek-reasoner">deepseek-reasoner（深度思考）</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">对话</div>
+
+      <div class="field">
+        <span class="field-label">Temperature <b id="tempVal">1.0</b></span>
+        <input id="setTemp" type="range" min="0" max="2" step="0.1" value="1" data-testid="set-temp">
+        <span class="field-hint warn" id="tempHint" hidden>deepseek-reasoner 不支持温度，此设置仅对 deepseek-chat 生效</span>
+      </div>
+
+      <div class="field">
+        <span class="field-label">系统提示词</span>
+        <textarea id="setSystem" class="input-line" rows="3" data-testid="set-system" placeholder="例如：你是一名严谨、简洁的助手"></textarea>
+      </div>
+
+      <div class="field row-between">
+        <span class="field-label">流式输出</span>
+        <button class="switch" id="setStream" data-testid="set-stream" role="switch" aria-checked="true"><span></span></button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">外观</div>
+      <div class="seg" id="themeSeg" data-testid="theme-seg">
+        <button data-theme-val="system">跟随系统</button>
+        <button data-theme-val="dark">深色</button>
+        <button data-theme-val="light">浅色</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">其他</div>
+      <button class="row-btn" id="btnOpenWeb" data-testid="btn-open-web">打开官方网页版<span class="chev">›</span></button>
+      <button class="row-btn danger" id="btnClearAll" data-testid="btn-clear-all">清空全部对话<span class="chev">›</span></button>
+      <div class="about">
+        <div class="about-line">版本 <span id="appVersion">—</span></div>
+        <p class="about-note">本应用为第三方非官方客户端，与 DeepSeek 官方无关。API Key 仅保存在本机，请自行妥善保管；对话内容会发送至你配置的 API 服务端。</p>
+      </div>
+    </div>
+
+    <div class="sheet-pad" aria-hidden="true"></div>
+  </div>
+</section>
+
+<!-- ============================ 官网模式占位 ============================ -->
+<div class="web-mode" id="webMode" data-testid="web-mode" hidden>
+  <div class="web-mode-inner">
+    <div class="web-mode-mark" aria-hidden="true">DS</div>
+    <div class="web-mode-title">正在打开官方网页</div>
+    <div class="web-mode-sub">原生层会用内置 WebView 覆盖显示 chat.deepseek.com</div>
+    <button class="btn primary" id="btnBackLocal" data-testid="btn-back-local">回到本地聊天</button>
+  </div>
+</div>
+
+<div class="modal-root" id="modalRoot"></div>
+<div class="toast-root" id="toastRoot" data-testid="toast-root" aria-live="polite"></div>
+<div class="boot" id="boot" data-testid="boot">正在启动…</div>
+
+<!-- vendor（可能缺失；缺失时 app.js 会自动降级，不影响使用） -->
+
+<!-- ============================================================================
+     MOCK BRIDGE —— 仅用于桌面浏览器预览，不参与打包
+     ----------------------------------------------------------------------------
+     这个页面把 index.html 原样搬过来，只把资源路径指向
+     app/src/main/assets/www/，并在最前面塞一个纯 JS 的假 window.AndroidBridge，
+     所以样式、脚本、渲染逻辑跟 App 里跑的是同一套代码。
+
+     用法：直接用浏览器打开本文件。
+
+     故障注入（把这些字发出去就能看到对应分支）：
+       含 "401"  → error 401（会自动弹出设置面板）
+       含 "报错" → error network（气泡里出现红色重试条）
+       含 "超时" → error timeout
+     其余内容会返回一段带推理、表格、代码块的长回复。
+
+     自检：?selftest=1      检查启动是否成功、渲染能力如何
+           ?selftest=chat   再自动发一条消息，验证流式收尾 / 代码块 / 工具条
+     自检结果写在 <html data-selftest="...">、document.title 和 #__selftest 里。
+     ============================================================================ -->
+<script>
+(function (global) {
+  'use strict';
+
+  var LS_PREFIX = 'mockbridge:';
+  var memStore = {};
+
+  var settings = {
+    hasKey: true,
+    keyMasked: 'sk-mock-****7f3a',
+    baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-chat',
+    temperature: 1.0,
+    systemPrompt: '',
+    stream: true,
+    theme: 'system',
+    mode: 'api',
+    reasoningExpanded: true,
+    fontScale: 1.0
+  };
+
+  var mode = 'api';
+  var sims = {};
+
+  var REASONING = [
+    '先把问题拆一下：用户要的是一条完整链路，不是一段孤立的代码。',
+    '',
+    '第一步，确认输入输出的边界：新闻列表页进来，结构化数据出去。',
+    '第二步，把可靠性放到正确的位置——限速应该在请求层，重试也应该在请求层，',
+    '而不是散落在业务代码里。',
+    '第三步，考虑失败之后还能做什么：记录失败清单，让补抓成为一次独立操作。',
+    '',
+    '还要提醒合规：抓取频率、robots.txt、目标站点条款，这些都不是可选项。',
+    '最后把代码写成可以粘贴就跑的样子，并注清楚每个参数为什么这么取。'
+  ].join('\n');
+
+  var ANSWER_LINES = [
+    '### 先说结论',
+    '',
+    '抓取新闻站点的关键不在解析，而在**请求层的可靠性**。下面这份代码不长，',
+    '但把「重试 / 限速 / 失败记录 / 优雅退出」都放到了该在的位置。',
+    '',
+    '#### 三步走',
+    '',
+    '1. 用 `requests.Session` 复用连接，顺便统一 User-Agent；',
+    '2. 用 `Retry` 处理 429 与 5xx，指数退避，别自己写 sleep 循环；',
+    '3. 解析交给 `lxml` 或 `BeautifulSoup`，选择器收在一处，改版只改一个地方。',
+    '',
+    '```python',
+    'import time',
+    'import random',
+    'import requests',
+    'from requests.adapters import HTTPAdapter',
+    'from urllib3.util.retry import Retry',
+    '',
+    '',
+    'def build_session():',
+    '    s = requests.Session()',
+    '    retry = Retry(',
+    '        total=3,',
+    '        backoff_factor=1.2,',
+    '        status_forcelist=(429, 500, 502, 503, 504),',
+    '        allowed_methods=frozenset(["GET"]),',
+    '    )',
+    '    adapter = HTTPAdapter(max_retries=retry, pool_maxsize=8)',
+    '    s.mount("https://", adapter)',
+    '    s.mount("http://", adapter)',
+    '    s.headers.update({',
+    '        "User-Agent": "Mozilla/5.0 (compatible; news-demo/1.0)",',
+    '        "Accept-Language": "zh-CN,zh;q=0.9",',
+    '    })',
+    '    return s',
+    '',
+    '',
+    'def fetch(session, url, timeout=(5, 20)):',
+    '    resp = session.get(url, timeout=timeout)',
+    '    resp.raise_for_status()',
+    '    resp.encoding = resp.apparent_encoding or "utf-8"',
+    '    return resp.text',
+    '',
+    '',
+    'def crawl(urls, gap=1.2):',
+    '    session = build_session()',
+    '    failed = []',
+    '    for url in urls:',
+    '        try:',
+    '            html = fetch(session, url)',
+    '            print(url, len(html), "bytes")',
+    '        except Exception as exc:',
+    '            failed.append((url, repr(exc)))',
+    '        finally:',
+    '            # 打散节奏，别让间隔成为指纹',
+    '            time.sleep(gap * random.uniform(0.6, 1.4))',
+    '    return failed',
+    '```',
+    '',
+    '> 注意：`Retry` 只对幂等请求生效，`allowed_methods` 里不要放 POST，',
+    '> 否则重试可能造成重复提交。',
+    '',
+    '#### 参数取值参考',
+    '',
+    '| 场景 | 建议策略 | 说明 |',
+    '| --- | --- | --- |',
+    '| 正常 200 | 间隔 0.8~1.5s | 打散节奏，避免固定节拍 |',
+    '| 429 限流 | 退避 5s / 10s / 20s | 超过三次放弃并记日志 |',
+    '| 页面改版 | 保存原始 HTML | 便于离线回放对比 |',
+    '| 需要登录 | 别硬来 | 走官方 API 或授权渠道 |',
+    '',
+    '#### 几个容易忽略的细节',
+    '',
+    '编码：国内不少站点响应头写 ISO-8859-1，内容其实是 UTF-8，所以上面用',
+    '`apparent_encoding` 兜了一次；遇到繁体或日文列表时，建议显式指定编码，',
+    '省掉一次猜测。超时写成 (连接超时, 读取超时) 二元组比单个数字更可控：',
+    '连接留 5 秒足够，读取留 20 秒，特别大的页面再单独放宽。',
+    '',
+    '还有一点：把「抓取」和「解析」彻底拆开。抓取层只负责拿到 HTML 并落盘，',
+    '解析层从磁盘读文件。这样站点改版时可以拿历史 HTML 反复调选择器，',
+    '不用每次重新请求一遍——既快，也不会给对方服务器添麻烦。',
+    '',
+    '最后，把失败清单写成 failed.csv，每次运行结束打印一行汇总；',
+    '补抓时只读这个文件，整条链路就闭环了。'
+  ];
+
+  var ANSWER = ANSWER_LINES.join('\n');
+
+  function J(o) { return JSON.stringify(o); }
+
+  // 事件计数：自检面板与调试用，正常预览也可在控制台查看 window.__mockStats
+  var stats = { total: 0, types: {} };
+  try { global.__mockStats = stats; } catch (e) { /* ignore */ }
+
+  function emit(evt) {
+    try {
+      stats.total += 1;
+      var t = String((evt && evt.type) || 'unknown');
+      stats.types[t] = (stats.types[t] || 0) + 1;
+      if (typeof global.__nativeEvent === 'function') {
+        global.__nativeEvent(JSON.stringify(evt));
+      } else {
+        console.warn('[mock] __nativeEvent 尚未定义，事件被丢弃：', evt && evt.type);
+      }
+    } catch (e) {
+      console.error('[mock] emit 失败', e);
+    }
+  }
+
+  function rnd(min, max) {
+    return Math.floor(min + Math.random() * (max - min + 1));
+  }
+
+  function getStore(key) {
+    try {
+      return global.localStorage.getItem(LS_PREFIX + key);
+    } catch (e) {
+      return Object.prototype.hasOwnProperty.call(memStore, key) ? memStore[key] : null;
+    }
+  }
+
+  function setStore(key, value) {
+    try {
+      global.localStorage.setItem(LS_PREFIX + key, value);
+    } catch (e) {
+      memStore[key] = value;
+    }
+  }
+
+  function splitChunks(text, min, max) {
+    var out = [];
+    var i = 0;
+    while (i < text.length) {
+      var n = rnd(min, max);
+      out.push(text.slice(i, i + n));
+      i += n;
+    }
+    return out;
+  }
+
+  function startSim(req) {
+    var rid = req.requestId;
+    var history = Array.isArray(req.messages) ? req.messages : [];
+    var last = history.length ? String(history[history.length - 1].content || '') : '';
+    var isReasoner = /reasoner/.test(String(req.model || ""));
+    var useReasoning = isReasoner || /思考|推理|为什么/.test(last);
+
+    var sim = { rid: rid, cancelled: false, timer: null };
+    sims[rid] = sim;
+
+    emit({ type: 'start', requestId: rid, model: req.model });
+
+    setTimeout(function () {
+      if (sim.cancelled) return;
+
+      if (last.indexOf('401') >= 0) {
+        emit({
+          type: 'error', requestId: rid, code: '401',
+          message: 'API Key 无效或已失效，请到设置里重新填写',
+          retryable: false
+        });
+        delete sims[rid];
+        return;
+      }
+      if (last.indexOf('报错') >= 0) {
+        emit({
+          type: 'error', requestId: rid, code: 'network',
+          message: '网络连接失败：无法连接到 api.deepseek.com（mock 故意触发）',
+          retryable: true
+        });
+        delete sims[rid];
+        return;
+      }
+      if (last.indexOf('超时') >= 0) {
+        emit({
+          type: 'error', requestId: rid, code: 'timeout',
+          message: '读取超时 300s（mock 故意触发）',
+          retryable: true
+        });
+        delete sims[rid];
+        return;
+      }
+
+      runStream(sim, rid, useReasoning, req);
+    }, 220);
+  }
+
+  function runStream(sim, rid, useReasoning, req) {
+    var queue = [];
+
+    if (useReasoning) {
+      splitChunks(REASONING, 6, 16).forEach(function (s) {
+        queue.push({ kind: 'reasoning', text: s, delay: rnd(6, 14) });
+      });
+      queue.push({ kind: 'pause', delay: 240 });
+    }
+
+    if (req && req.stream === false) {
+      queue.push({ kind: 'delta', text: ANSWER, delay: 900 });
+    } else {
+      splitChunks(ANSWER, 6, 18).forEach(function (s) {
+        queue.push({ kind: 'delta', text: s, delay: rnd(16, 30) });
+      });
+    }
+
+    var i = 0;
+    function step() {
+      if (sim.cancelled) return;
+      if (i >= queue.length) {
+        emit({
+          type: 'done',
+          requestId: rid,
+          finishReason: 'stop',
+          usage: { prompt_tokens: 138, completion_tokens: 712, total_tokens: 850 },
+          ttftMs: rnd(240, 620)
+        });
+        delete sims[rid];
+        return;
+      }
+      var item = queue[i];
+      i += 1;
+
+      if (item.kind === 'reasoning') {
+        emit({ type: 'reasoning', requestId: rid, content: item.text });
+      } else if (item.kind === 'delta') {
+        emit({ type: 'delta', requestId: rid, content: item.text });
+      }
+
+      sim.timer = setTimeout(step, item.delay);
+    }
+    step();
+  }
+
+  var bridge = {
+    settings: function () {
+      return J(settings);
+    },
+
+    saveSettings: function (json) {
+      var patch = {};
+      try { patch = JSON.parse(json) || {}; } catch (e) { patch = {}; }
+      Object.keys(patch).forEach(function (k) {
+        if (k === 'apiKey') {
+          var v = String(patch.apiKey == null ? "" : patch.apiKey);
+          if (v === '__CLEAR__') {
+            settings.hasKey = false;
+            settings.keyMasked = '';
+          } else if (v) {
+            settings.hasKey = true;
+            settings.keyMasked = 'sk-mock-****' + v.slice(-4);
+          }
+          return;
+        }
+        settings[k] = patch[k];
+      });
+      return J({ ok: true });
+    },
+
+    testConnection: function (requestId, payloadJson) {
+      setTimeout(function () {
+        var okKey = !!settings.hasKey;
+        emit({
+          type: 'testResult',
+          requestId: requestId,
+          ok: okKey,
+          message: okKey ? '连接成功（mock）' : '未配置 API Key',
+          models: okKey ? ['deepseek-chat', 'deepseek-reasoner'] : [],
+          latencyMs: rnd(280, 900)
+        });
+      }, 700);
+      return J({ ok: true });
+    },
+
+    sendChat: function (reqJson) {
+      var req = null;
+      try { req = JSON.parse(reqJson); } catch (e) { req = null; }
+      if (!req || !req.requestId) return J({ ok: false, message: 'bad request' });
+      startSim(req);
+      return J({ ok: true });
+    },
+
+    abortChat: function (requestId) {
+      var sim = sims[requestId];
+      if (sim) {
+        sim.cancelled = true;
+        if (sim.timer) clearTimeout(sim.timer);
+        delete sims[requestId];
+        emit({ type: 'aborted', requestId: String(requestId) });
+      }
+      return J({ ok: true });
+    },
+
+    storeGet: function (key) {
+      return J({ value: getStore(String(key)) });
+    },
+
+    storePut: function (key, value) {
+      var v = String(value == null ? "" : value);
+      setStore(String(key), v);
+      return J({ ok: true, bytes: v.length });
+    },
+
+    copyText: function (text) {
+      var s = String(text == null ? "" : text);
+      var ok = false;
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = s;
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("" + "copy");
+        document.body.removeChild(ta);
+      } catch (e) { ok = false; }
+      return J({ ok: ok });
+    },
+
+    shareText: function () { return J({ ok: false }); },
+
+    openExternal: function (url) {
+      try { global.open(String(url), '_blank', 'noopener'); return J({ ok: true }); }
+      catch (e) { return J({ ok: false }); }
+    },
+
+    setMode: function (m) {
+      mode = (m === 'web') ? 'web' : 'api';
+      return J({ ok: true });
+    },
+
+    getMode: function () { return J({ mode: mode }); },
+
+    reloadWeb: function () { return J({ ok: true }); },
+    clearWebCache: function () { return J({ ok: true }); },
+    setSystemBars: function () { return J({ ok: true }); },
+    toast: function (msg) { console.info('[mock toast]', msg); return J({ ok: true }); },
+    vibrate: function () { return J({ ok: true }); },
+
+    deviceInfo: function () {
+      return J({
+        sdk: 34,
+        model: 'Mock Desktop Browser',
+        brand: 'MOCK',
+        appVersion: '1.0.0-mock'
+      });
+    },
+
+    keepScreenOn: function () { return J({ ok: true }); },
+    exitApp: function () { console.info('[mock] exitApp'); return J({ ok: true }); }
+  };
+
+  global.AndroidBridge = bridge;
+
+  console.info('[mock-bridge] 假 AndroidBridge 已就绪：发含 401 / 报错 / 超时 的内容可触发错误分支');
+})(window);
+</script>
+
+<script src="../app/src/main/assets/www/vendor/marked.min.js"></script>
+<script src="../app/src/main/assets/www/vendor/purify.min.js"></script>
+<script src="../app/src/main/assets/www/vendor/highlight.min.js"></script>
+
+<!-- 应用脚本（经典脚本，非 ES module：file:// 下 module 会被 CORS 拦截） -->
+<script src="../app/src/main/assets/www/js/core.js"></script>
+<script src="../app/src/main/assets/www/js/bridge.js"></script>
+<script src="../app/src/main/assets/www/js/markdown.js"></script>
+<script src="../app/src/main/assets/www/js/store.js"></script>
+<script src="../app/src/main/assets/www/js/ui.js"></script>
+<script src="../app/src/main/assets/www/js/chat.js"></script>
+<script src="../app/src/main/assets/www/js/settings.js"></script>
+<script src="../app/src/main/assets/www/app.js"></script>
+
+<!-- ============================================================================
+     自检（只在 ?selftest=1 / ?selftest=chat 时启动，正常预览完全无感）
+     ============================================================================ -->
+<script>
+(function () {
+  'use strict';
+  var q = window.location.search || "";
+  if (q.indexOf('selftest') < 0) return;
+  var wantChat = q.indexOf('selftest=chat') >= 0;
+  var errors = [];
+
+  window.addEventListener('error', function (e) {
+    errors.push(String((e && e.message) || 'error'));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    errors.push('rejection:' + String(e && e.reason));
+  });
+
+  var trace = [];
+  function note(msg) {
+    try {
+      trace.push(String(msg).slice(0, 160));
+      if (trace.length > 40) trace.shift();
+    } catch (e) { /* ignore */ }
+  }
+
+  function finish(payload) {
+    payload.trace = trace.slice();
+    payload.errors = errors;
+    payload.ready = !!window.__DS_READY__;
+    var json = JSON.stringify(payload);
+    document.documentElement.setAttribute('data-selftest', json);
+    document.title = 'SELFTEST ' + json;
+    var pre = document.createElement('pre');
+    pre.id = '__selftest';
+    pre.textContent = 'SELFTEST:' + json;
+    document.body.appendChild(pre);
+  }
+
+  function snapshot() {
+    var ass = document.querySelector('#msgs .msg-assistant');
+    var body = ass ? ass.querySelector('.msg-body') : null;
+    var wel = document.getElementById('welcome');
+    var boot = document.getElementById('boot');
+    return {
+      ready: !!window.__DS_READY__,
+      theme: document.documentElement.getAttribute('data-theme'),
+      msgs: document.querySelectorAll('#msgs .msg').length,
+      convs: document.querySelectorAll('#drawerList .conv-item').length,
+      welcomeHidden: !!wel && wel.hasAttribute('hidden'),
+      bootHidden: !!boot && boot.hasAttribute('hidden'),
+      hasMarked: !!(window.marked),
+      hasHljs: !!(window.hljs),
+      hasPurify: !!(window.DOMPurify),
+      assistantChars: body ? body.textContent.length : 0,
+      hasCodeblock: !!document.querySelector('#msgs .codeblock'),
+      hasTable: !!document.querySelector('#msgs .table-wrap'),
+      hasThink: !!document.querySelector('#msgs .think'),
+      errorBar: !!document.querySelector('#msgs .msg-error'),
+      cursorGone: !!body && !body.querySelector('.cursor'),
+      tools: document.querySelectorAll('#msgs .msg-assistant .msg-tools .tool').length,
+      streaming: !!(window.DS && DS.chat && DS.chat.isBusy && DS.chat.isBusy()),
+      mockStats: (window.__mockStats && window.__mockStats.types) || null,
+      storeChars: (function () {
+        try {
+          var msgs = DS.store.current().messages || [];
+          return msgs.map(function (m) { return m.role + ':' + String(m.content || '').length + ':' + (m.status || '-'); }).join(',');
+        } catch (e) { return 'err:' + e.message; }
+      })()
+    };
+  }
+
+  setTimeout(function () {
+    var base = snapshot();
+    if (!wantChat) { finish(base); return; }
+
+    var input = document.getElementById('input');
+    if (!input || !window.DS || !DS.app) { finish(base); return; }
+    if (DS.bus) {
+      DS.bus.on('chat:settled', function (p) { note('settled:' + (p && p.status)); });
+      DS.bus.on('chat:error', function (p) { note('chatError:' + (p && p.error && p.error.code)); });
+      DS.bus.on('native', function (e) { note('evt:' + (e && e.type) + ':' + String((e && e.content) || '').length); });
+    }
+    if (DS.chat && DS.chat.abort) {
+      var rawAbort = DS.chat.abort;
+      DS.chat.abort = function () {
+        note('abort() from ' + String((new Error()).stack || '').split('\n').slice(2, 4).join(' | '));
+        return rawAbort.apply(this, arguments);
+      };
+    }
+    input.value = '给我一个带重试的 Python 爬虫示例，并解释一下限速策略';
+    note('doSend');
+    DS.app.doSend();
+
+    var t0 = Date.now();
+    var iv = setInterval(function () {
+      var snap = snapshot();
+      if (snap.cursorGone && snap.assistantChars > 200) {
+        clearInterval(iv);
+        setTimeout(function () { finish(snapshot()); }, 400);
+      } else if (Date.now() - t0 > 45000) {
+        clearInterval(iv);
+        snap.timeout = true;
+        finish(snap);
+      }
+    }, 250);
+  }, 900);
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,163 @@
+/*!
+ * hljs-dark.css — highlight.js 11 theme for DeepSeek Mobile (dark)
+ *
+ * ORIGIN : highlight.js `styles/github-dark.css`
+ *          https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/styles/github-dark.min.css
+ * LICENSE: BSD-3-Clause (highlight.js); theme authored by github.com, maintainer @Hirse
+ *
+ * CHANGES vs upstream (this file is NOT byte-identical to upstream):
+ *   1. Every colour is driven by a CSS custom property with the original GitHub Dark
+ *      value as the fallback, so the app can retheme without editing this file.
+ *   2. Mobile / WebView ergonomics: tab-size, momentum scrolling, scroll containment
+ *      (overscroll-behavior-x) so a horizontal code scroll does not bubble to the page,
+ *      smaller default padding/radius suited to chat bubbles, monospace font stack.
+ *   3. `code.hljs` (inline) and `pre code.hljs` (block) are styled separately so inline
+ *      highlighted spans do not inherit block padding.
+ *   4. Two opt-in modifiers added: `.hljs--flat` (transparent background, for code that
+ *      already sits on a coloured bubble) and `.hljs--wrap` (soft-wrap long lines).
+ *   5. Token colour selectors and values are UNCHANGED from upstream GitHub Dark.
+ *
+ * Companion file: hljs-light.css (identical rule structure, light palette).
+ */
+
+/* ---------- base surface ---------- */
+.hljs {
+  color: var(--hljs-fg, #c9d1d9);
+  background: var(--hljs-bg, #0d1117);
+  font-family: var(--hljs-font, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+      "Liberation Mono", "Roboto Mono", "Courier New", monospace);
+  font-size: var(--hljs-font-size, 13px);
+  line-height: 1.62;
+  direction: ltr;
+  text-align: left;
+  word-spacing: normal;
+  word-break: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------- inline code ---------- */
+code.hljs {
+  padding: 2px 5px;
+  border-radius: var(--hljs-inline-radius, 6px);
+}
+
+/* ---------- block code (marked + hljs produce <pre><code class="hljs ...">) ---------- */
+pre code.hljs {
+  display: block;
+  overflow-x: auto;
+  padding: var(--hljs-padding, 12px 14px);
+  border-radius: var(--hljs-radius, 12px);
+  white-space: pre;
+  word-wrap: normal;
+  tab-size: 2;
+  -moz-tab-size: 2;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+/* ---------- selection ---------- */
+.hljs::selection,
+.hljs ::selection {
+  background: var(--hljs-selection, rgba(56, 139, 253, 0.38));
+}
+
+/* ---------- opt-in modifiers ---------- */
+.hljs--flat {
+  background: transparent;
+  border: 1px solid var(--hljs-border, rgba(255, 255, 255, 0.12));
+}
+
+.hljs--wrap {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- GitHub Dark token palette (unchanged from upstream) ---------- */
+.hljs-doctag,
+.hljs-keyword,
+.hljs-meta .hljs-keyword,
+.hljs-template-tag,
+.hljs-template-variable,
+.hljs-type,
+.hljs-variable.language_ {
+  color: #ff7b72;
+}
+
+.hljs-title,
+.hljs-title.class_,
+.hljs-title.class_.inherited__,
+.hljs-title.function_ {
+  color: #d2a8ff;
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-literal,
+.hljs-meta,
+.hljs-number,
+.hljs-operator,
+.hljs-selector-attr,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-variable {
+  color: #79c0ff;
+}
+
+.hljs-meta .hljs-string,
+.hljs-regexp,
+.hljs-string {
+  color: #a5d6ff;
+}
+
+.hljs-built_in,
+.hljs-symbol {
+  color: #ffa657;
+}
+
+.hljs-code,
+.hljs-comment,
+.hljs-formula {
+  color: #8b949e;
+}
+
+.hljs-name,
+.hljs-quote,
+.hljs-selector-pseudo,
+.hljs-selector-tag {
+  color: #7ee787;
+}
+
+.hljs-subst {
+  color: #c9d1d9;
+}
+
+.hljs-section {
+  color: #1f6feb;
+  font-weight: 700;
+}
+
+.hljs-bullet {
+  color: #f2cc60;
+}
+
+.hljs-emphasis {
+  color: #c9d1d9;
+  font-style: italic;
+}
+
+.hljs-strong {
+  color: #c9d1d9;
+  font-weight: 700;
+}
+
+.hljs-addition {
+  color: #aff5b4;
+  background-color: #033a16;
+}
+
+.hljs-deletion {
+  color: #ffdcd7;
+  background-color: #67060c;
+}
